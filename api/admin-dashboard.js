@@ -495,6 +495,30 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "package-quote-test") {
+        if (!isOwner) return json({success:false,error:"Owner only"},403);
+        if (request.method !== "POST") return json({success:false,error:"POST only"},405);
+        if (process.env.VERCEL_ENV !== "preview") return json({success:false,error:"Preview only"},403);
+        const b = await request.json();
+        const id = String(b.transaction_id || ""), type = b.package_type;
+        const amount = Number(b.amount), a = b.start_date, z = b.expiry_date;
+        const terms = typeof b.terms === "string" ? b.terms : "";
+        const session = ["session","private_session"].includes(type);
+        const count = session ? Number(b.total_sessions) : null;
+        const dateOK = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d+"T00:00:00Z")) && new Date(d+"T00:00:00Z").toISOString().slice(0,10)===d;
+        if (!/^[1-9]\d{0,17}$/.test(id) || !["monthly","session","private_monthly","private_session"].includes(type) || !Number.isFinite(amount) || amount<=0 || amount>=1e10 || Math.abs(amount*100-Math.round(amount*100))>1e-6 || !dateOK(a) || !dateOK(z) || a<getBangkokDateString() || z<a || terms.length>1000 || (session && (!Number.isSafeInteger(count)||count<1||count>2147483647))) return json({success:false,error:"ข้อมูลแพ็กเกจไม่ถูกต้อง"},400);
+        const tr=await supabase.request(`membership_transactions?id=eq.${id}&transaction_type=eq.renewal&payment_status=eq.pending&select=member_id&limit=1`);
+        if(!tr.ok)return json({success:false,error:"Transaction lookup failed"},502);
+        const [t]=await tr.json(); if(!t?.member_id)return json({success:false,error:"ไม่พบคำขอที่รอดำเนินการ"},404);
+        const [mr,pr]=await Promise.all([supabase.request(`members?id=eq.${t.member_id}&select=membership_expiry_date&limit=1`),supabase.request(`gym_membership_packages?member_id=eq.${t.member_id}&select=start_date,expiry_date,transaction_id`)]);
+        if(!mr.ok||!pr.ok)return json({success:false,error:"Package lookup failed"},502);
+        const [m]=await mr.json();const packages=await pr.json();
+        if(!m||(m.membership_expiry_date&&a<=m.membership_expiry_date)||packages.some(p=>String(p.transaction_id)===id||(a<=p.expiry_date&&z>=p.start_date)))return json({success:false,error:"วันที่ซ้อนหรือรายการซ้ำ"},409);
+        const quote={transaction_id:id,package_type:type,amount,start_date:a,expiry_date:z,total_sessions:count,terms,updated_at:new Date().toISOString()};
+        const r=await supabase.request("gym_renewal_quote_test?on_conflict=transaction_id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(quote)});
+        if(!r.ok)return json({success:false,error:"บันทึกร่างทดสอบไม่สำเร็จ"},502);
+        return json({success:true,quote});
+      }
       if (requestUrl.searchParams.get("mode") === "package-preview") {
         if (!isOwner) return json({success:false,error:"Owner only"},403);
         if (request.method !== "GET") return json({success:false,error:"Read only"},405);
