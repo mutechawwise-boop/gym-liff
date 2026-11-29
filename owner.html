@@ -959,6 +959,18 @@
     </span>
   </div>
 
+  <details style="margin:16px 0;border:1px solid #ddd;border-radius:12px;padding:16px">
+    <summary style="cursor:pointer;font-weight:700">ทดลองกำหนดแพ็กเกจใหม่ / Private (ยังไม่บันทึก)</summary>
+    <p>ตรวจสอบรายการรับเงินเดิมด้วยเลข Transaction ID แล้วทดลองกำหนดแพ็กเกจ โดยไม่แก้ไขข้อมูลจริง</p>
+    <div class="report-controls"><input id="pkgTxn" inputmode="numeric" placeholder="Transaction ID"><button type="button" id="pkgLoad">ตรวจสอบรายการ</button></div>
+    <p id="pkgInfo" role="status"></p>
+    <form id="pkgForm" hidden>
+      <div class="report-controls"><label>ประเภท <select id="pkgType"><option value="monthly">รายเดือน</option><option value="session">รายครั้ง</option><option value="private_monthly">Private รายเดือน</option><option value="private_session">Private รายครั้ง</option></select></label><label>ราคา <input id="pkgPrice" type="number" min="0.01" step="0.01" required></label></div>
+      <div class="report-controls"><label>เริ่ม <input id="pkgStart" type="date" required></label><label>หมดอายุ <input id="pkgEnd" type="date" required></label><label id="pkgCountLabel" hidden>จำนวนครั้ง <input id="pkgCount" type="number" min="1" step="1"></label></div>
+      <label>เงื่อนไข <textarea id="pkgTerms" maxlength="1000" rows="3" style="width:100%"></textarea></label>
+      <div class="report-controls"><button type="submit">ตรวจสอบแพ็กเกจ (ไม่บันทึก)</button></div><p id="pkgResult" role="status"></p>
+    </form>
+  </details>
   <div
     id="membershipRenewalList"
     class="empty-state"
@@ -3061,5 +3073,9 @@ startOwnerDashboard();
   document.querySelector('[data-owner-page="coaches"]')?.addEventListener('click', load);
 })();
 </script>
-</body>
+<script>
+(()=>{const $=id=>document.getElementById(id);let data=null;const form=$('pkgForm');const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date());const next=d=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10)};
+$('pkgLoad').addEventListener('click',async()=>{data=null;form.hidden=true;$('pkgResult').textContent='';$('pkgInfo').textContent='กำลังตรวจสอบ...';const id=$('pkgTxn').value.trim();if(!/^[1-9]\d{0,17}$/.test(id)){$('pkgInfo').textContent='กรุณากรอก Transaction ID';return;} $('pkgLoad').disabled=true;try{const r=await fetch('/api/admin-dashboard?mode=package-preview&transaction_id='+encodeURIComponent(id),{headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'โหลดไม่สำเร็จ');data=d;const t=d.transaction,m=d.member; $('pkgInfo').textContent=(m.full_name||m.nickname||'สมาชิก '+m.id)+' | รับเงิน '+t.amount+' บาท | '+t.payment_status+' | หมดอายุเดิม '+(m.membership_expiry_date||'-')+' | แพ็กเกจใหม่ '+d.packages.length+' รายการ';$('pkgPrice').value=t.amount||'';let start=today();if(m.membership_expiry_date>=start)start=next(m.membership_expiry_date);for(const p of d.packages)if(p.expiry_date>=start)start=next(p.expiry_date);$('pkgStart').value=start;$('pkgEnd').value='';$('pkgCount').value='';$('pkgTerms').value='';form.hidden=false;}catch(e){$('pkgInfo').textContent=e.message;}finally{$('pkgLoad').disabled=false;}});
+const sync=()=>{const session=$('pkgType').value.endsWith('session');$('pkgCountLabel').hidden=!session;$('pkgCount').required=session;};$('pkgType').addEventListener('change',sync);sync();form.addEventListener('submit',e=>{e.preventDefault();if(!data)return;const t=data.transaction,m=data.member,a=$('pkgStart').value,b=$('pkgEnd').value;let errors=[];if(t.payment_status!=='paid'||!t.approved_at)errors.push('ยังไม่อนุมัติชำระเงิน');if(Number($('pkgPrice').value)!==Number(t.amount)||Number(t.amount)<=0)errors.push('ราคาไม่ตรงยอดรับเงิน');if(a<today()||b<a)errors.push('ช่วงวันที่ไม่ถูกต้อง');if(m.membership_expiry_date&&a<=m.membership_expiry_date)errors.push('ซ้อนกับแพ็กเกจเดิม');if(data.packages.some(p=>String(p.transaction_id)===String(t.id)||a<=p.expiry_date&&b>=p.start_date))errors.push('รายการซ้ำหรือวันที่ซ้อน');$('pkgResult').textContent=errors.length?errors.join(' / '):'ผ่านการตรวจสอบเบื้องต้น — ยังไม่ได้สร้างแพ็กเกจหรือบันทึกยอดเงิน';});})();
+</script></body>
 </html>
