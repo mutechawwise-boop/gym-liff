@@ -969,6 +969,7 @@
     <section id="payments" class="owner-card">
       <h2>💳 รายการรับเงินล่าสุด</h2>
 
+      <div class="report-controls"><input id="recentPaymentSearch" type="search" placeholder="ค้นหาชื่อ / แพ็กเกจ" aria-label="ค้นหารายการรับเงิน"><label>เดือน <input id="recentPaymentMonth" type="month"></label><select id="recentPaymentMethod" aria-label="ช่องทาง"><option value="">ทุกช่องทาง</option><option value="cash">เงินสด</option><option value="transfer">เงินโอน</option></select><select id="recentPaymentLimit" aria-label="จำนวนรายการ"><option value="10">10 รายการ</option><option value="50">50 รายการ</option><option value="1000000">ทั้งหมด</option></select></div>
       <div id="recentPaymentList" class="empty-state">
   กำลังโหลดรายการรับเงิน...
 </div>
@@ -1579,94 +1580,18 @@ document.getElementById(
     "recentPaymentList"
   );
 
-if (!data.recentPayments?.length) {
-  recentPaymentList.className =
-    "empty-state";
-
-  recentPaymentList.textContent =
-    "ยังไม่มีรายการรับเงิน";
-} else {
+const paymentRows = Array.isArray(data.paymentHistory) ? data.paymentHistory : (data.recentPayments || []);
+const renderRecentPayments = () => {
+  const q = document.getElementById("recentPaymentSearch").value.trim().toLowerCase();
+  const month = document.getElementById("recentPaymentMonth").value;
+  const method = document.getElementById("recentPaymentMethod").value;
+  const rows = paymentRows.filter(p => p.approvedAt && Number.isFinite(Date.parse(p.approvedAt)) && (!q || [p.memberName,p.membershipPlan].some(v=>String(v||"").toLowerCase().includes(q))) && (!month || new Date(Date.parse(p.approvedAt)+7*3600000).toISOString().slice(0,7)===month) && (!method || p.paymentMethod===method)).sort((a,b)=>Date.parse(b.approvedAt)-Date.parse(a.approvedAt));
+  const limit = Number(document.getElementById("recentPaymentLimit").value);
   recentPaymentList.className = "";
-
-  recentPaymentList.innerHTML =
-    data.recentPayments
-      .map((payment) => {
-        const typeText =
-          payment.type === "renewal"
-            ? "ต่ออายุสมาชิก"
-            : "สมัครสมาชิกใหม่";
-
-        const paymentMethodText =
-          payment.paymentMethod === "cash"
-            ? "เงินสด"
-            : payment.paymentMethod ===
-                "transfer"
-              ? "เงินโอน"
-              : "-";
-
-        const planText =
-          payment.membershipPlan ||
-          "-";
-
-        const approvedDate =
-          payment.approvedAt
-            ? new Intl.DateTimeFormat(
-                "th-TH",
-                {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                  timeZone:
-                    "Asia/Bangkok"
-                }
-              ).format(
-                new Date(
-                  payment.approvedAt
-                )
-              )
-            : "-";
-
-        return `
-          <article
-            class="owner-stat"
-            style="margin-bottom:12px;"
-          >
-            <strong>
-              ${payment.memberName || "สมาชิก"}
-            </strong>
-
-            <p>
-              ${typeText}
-            </p>
-
-            <p>
-              แพ็กเกจ:
-              ${planText}
-            </p>
-
-            <p>
-              วิธีชำระเงิน:
-              ${paymentMethodText}
-            </p>
-
-            <p>
-              ยอด:
-              <strong>
-                ${Number(
-                  payment.amount || 0
-                ).toLocaleString("th-TH")}
-                บาท
-              </strong>
-            </p>
-
-            <p>
-              วันที่รับเงิน:
-              ${approvedDate}
-            </p>
-          </article>
-        `;
-      })
-      .join("");
-}
+  recentPaymentList.innerHTML = rows.length ? `<p class="finance-muted">${rows.length} รายการ · รวม ${rows.reduce((sum,p)=>sum+Number(p.amount||0),0).toLocaleString("th-TH")} บาท</p><div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>สมาชิก / แพ็กเกจ</th><th>วันที่รับเงิน</th><th>ยอดรับ</th><th>หลักฐาน</th></tr></thead><tbody>${rows.slice(0,limit).map(p=>{const slip=registrationSlip(p.slipSignedUrl);return `<tr><td><strong>${escapeRegistration(p.memberName||"สมาชิก")}</strong><br><small>${escapeRegistration(p.membershipPlan||"-")} · ${p.type==="renewal"?"ต่ออายุ":"สมัครใหม่"}</small></td><td>${registrationDate(p.approvedAt)}</td><td><strong>${Number(p.amount||0).toLocaleString("th-TH")} บาท</strong><br><small>${p.paymentMethod==="cash"?"เงินสด":p.paymentMethod==="transfer"?"เงินโอน":"-"}</small></td><td>${slip?`<a href="${slip}" target="_blank" rel="noopener noreferrer">ดูสลิป</a>`:"ไม่มีสลิป"}</td></tr>`}).join("")}</tbody></table></div>` : '<p class="empty-state">ไม่พบรายการรับเงิน</p>';
+};
+for (const id of ["recentPaymentSearch","recentPaymentMonth","recentPaymentMethod","recentPaymentLimit"]) document.getElementById(id).oninput=renderRecentPayments;
+renderRecentPayments();
 const pendingCount =
   document.getElementById("pendingRegistrationCount");
 
