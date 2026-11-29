@@ -495,6 +495,24 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "package-preview") {
+        if (!isOwner) return json({success:false,error:"Owner only"},403);
+        if (request.method !== "GET") return json({success:false,error:"Read only"},405);
+        const id = requestUrl.searchParams.get("transaction_id") || "";
+        if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:"Invalid transaction ID"},400);
+        const tr = await supabase.request(`membership_transactions?id=eq.${id}&select=id,member_id,amount,payment_status,approved_at,membership_plan,membership_start_date,membership_expiry_date&limit=1`);
+        if (!tr.ok) return json({success:false,error:"Transaction lookup failed"},502);
+        const [t] = await tr.json();
+        if (!t || !t.member_id) return json({success:false,error:"ไม่พบรายการที่เชื่อมกับสมาชิก"},404);
+        const [mr,pr] = await Promise.all([
+          supabase.request(`members?id=eq.${t.member_id}&select=id,full_name,nickname,membership_expiry_date&limit=1`),
+          supabase.request(`gym_package_status?member_id=eq.${t.member_id}&select=id,transaction_id,package_type,start_date,expiry_date,remaining_sessions,package_status&order=start_date.asc`)
+        ]);
+        if (!mr.ok || !pr.ok) return json({success:false,error:"Package lookup failed"},502);
+        const [member] = await mr.json();
+        if (!member) return json({success:false,error:"Member not found"},404);
+        return json({success:true,transaction:t,member,packages:await pr.json()});
+      }
       if (request.method === "POST" && requestUrl.searchParams.get("mode") === "coach-access") {
         return await handleCoachAccess(request, json, isOwner);
       }
