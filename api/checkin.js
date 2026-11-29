@@ -1,3 +1,4 @@
+import renewalPaymentTest from "./lib/renewal-payment-test.js";
 import { activeCoach } from "./lib/coach-auth.js";
 // Shared atomic check-in. Authentication is performed by the caller before this RPC.
 async function callAtomicCheckin(supabaseUrl, secretKey, params) {
@@ -89,6 +90,7 @@ export default {
 
     try {
       const body = await request.json();
+      if (body?.mode === "renewal_payment_test") return renewalPaymentTest.fetch(request, body);
       if (body && body.mode === "teacher_checkin") {
         return handleTeacherCheckin(request, body);
       }
