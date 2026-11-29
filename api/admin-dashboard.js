@@ -500,7 +500,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if (request.method !== "GET") return json({success:false,error:"Read only"},405);
         const id = requestUrl.searchParams.get("transaction_id") || "";
         if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:"Invalid transaction ID"},400);
-        const tr = await supabase.request(`membership_transactions?id=eq.${id}&select=id,member_id,amount,payment_status,approved_at,membership_plan,membership_start_date,membership_expiry_date&limit=1`);
+        const tr = await supabase.request(`membership_transactions?id=eq.${id}&transaction_type=eq.renewal&payment_status=eq.pending&select=id,member_id,amount,payment_status,approved_at,membership_plan,membership_start_date,membership_expiry_date&limit=1`);
         if (!tr.ok) return json({success:false,error:"Transaction lookup failed"},502);
         const [t] = await tr.json();
         if (!t || !t.member_id) return json({success:false,error:"ไม่พบรายการที่เชื่อมกับสมาชิก"},404);
