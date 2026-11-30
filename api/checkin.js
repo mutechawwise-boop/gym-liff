@@ -28,6 +28,24 @@ const renewalPaymentTest = {async fetch(request, body){
  }catch(e){return renewalTestJson({error:'Request failed'},500);}
 }};
 
+const MEMBERSHIP_PRICES = {
+  thai: {
+    drop_in: 500,
+    class_pass_4: 1500,
+    class_pass_8: 2000,
+    class_pass_12: 2500,
+    adult_monthly: 2900,
+    kids_monthly: 2900
+  },
+
+  foreigner: {
+    drop_in: 500,
+    class_pass_12: 3000,
+    adult_monthly: 3500,
+    kids_monthly: 3500
+  }
+};
+
 import { activeCoach } from "./lib/coach-auth.js";
 // Shared atomic check-in. Authentication is performed by the caller before this RPC.
 async function callAtomicCheckin(supabaseUrl, secretKey, params) {
@@ -629,6 +647,15 @@ if (mode === "payment_history") {
 // ส่งคำขอต่ออายุสมาชิก
 // =====================================
 
+if (mode === "renew_prices") {
+  const r = await fetch(`${supabaseUrl}/rest/v1/member_registration?line_user_id=eq.${encodeURIComponent(lineUserId)}&registration_status=eq.approved&select=nationality&order=created_at.desc&limit=1`, {headers: commonHeaders});
+  if (!r.ok) return json({error:"โหลดราคาไม่สำเร็จ"},502);
+  const rows = await r.json();
+  const nationality = rows[0]?.nationality;
+  if (!Object.prototype.hasOwnProperty.call(MEMBERSHIP_PRICES,nationality)) return json({error:"ไม่พบข้อมูลสัญชาติ กรุณาติดต่อยิม"},400);
+  return json({success:true,prices:MEMBERSHIP_PRICES[nationality]});
+}
+
 if (mode === "renew") {
   const membershipPlan =
     String(body.membershipPlan || "").trim();
@@ -759,23 +786,7 @@ if (
   );
 }
 
-const MEMBERSHIP_PRICES = {
-  thai: {
-    drop_in: 500,
-    class_pass_4: 1500,
-    class_pass_8: 2000,
-    class_pass_12: 2500,
-    adult_monthly: 2900,
-    kids_monthly: 2900
-  },
 
-  foreigner: {
-    drop_in: 500,
-    class_pass_12: 3000,
-    adult_monthly: 3500,
-    kids_monthly: 3500
-  }
-};
 
 const nationalityPrices =
   MEMBERSHIP_PRICES[nationality];
