@@ -514,6 +514,12 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
           if(!slip||!['approved','rejected'].includes(slip.review_status)||!slip.reviewed_at)return json({error:'ยังไม่ได้ตรวจสอบ'},409);
           approved=slip.review_status==='approved';eventKey='review:'+slip.reviewed_at; heading=slip.review_status==='approved'?'อนุมัติการชำระเงิน (ทดสอบ)':'กรุณาแนบหลักฐานใหม่ (ทดสอบ)';reason=slip.review_reason||'';
         } else if(!['cash','transfer'].includes(q.payment_method))return json({error:'ยังไม่ได้กำหนดวิธีชำระเงิน'},409);
+        if(b.resend_id!==undefined){
+          if(b.event!=='quote'||typeof b.resend_id!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.resend_id))return json({error:'Invalid resend'},400);
+          const slip=await get((priv?'gym_private_slip_test':'gym_renewal_slip_test')+'?'+key+'=eq.'+id+'&select=review_status');
+          if(slip)return json({error:'มีหลักฐานแล้ว กรุณาโหลดรายการใหม่'},409);
+          eventKey+=':resend:'+b.resend_id;
+        }
         const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)return json({error:'LINE token missing'},503);
         const {createHash}=await import('node:crypto');const h=createHash('sha256').update(b.source+':'+id+':'+eventKey).digest('hex');const retry=h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);
         const plan=({private_session:'Private รายครั้ง',private_monthly:'Private รายเดือน',session:'รายครั้ง',monthly:'รายเดือน',class_pass_4:'Class Pass 4 ครั้ง',class_pass_8:'Class Pass 8 ครั้ง',class_pass_12:'Class Pass 12 ครั้ง',adult_monthly:'Adult Monthly',kids_monthly:'Kids Monthly',drop_in:'Drop In'})[priv?req.membership_plan:q.package_type]||'แพ็กเกจสมาชิก';
