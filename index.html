@@ -1218,7 +1218,7 @@
 <label for="renewNote">หมายเหตุเพิ่มเติม (ไม่บังคับ)</label>
 <textarea id="renewNote" maxlength="1000" rows="3" style="width:100%;box-sizing:border-box" placeholder="ระบุรายละเอียดเพิ่มเติม"></textarea>
 <p id="renewPreviewHint" style="font-size:13px;color:#666">ทดสอบส่งคำขอแยกจากระบบจริง — ไม่ต้องโอนเงินหรือใช้สลิปจริง</p>
-<div id="renewPaymentFields">
+<div id="renewPaymentFields" style="display:none">
 
   <label for="renewPaymentMethod">
     วิธีชำระเงิน
@@ -2420,14 +2420,15 @@ const renewPaymentFields = document.getElementById("renewPaymentFields");
 function refreshRenewPrice() {
   const plan = renewPlan.value;
   const privatePlan = plan === "private_monthly" || plan === "private_session";
-  renewPaymentFields.style.display = privatePlan ? "none" : "";
-  if (privatePlan) {
+  renewPaymentFields.style.display = (location.hostname !== "gym-liff.vercel.app" || privatePlan || !plan) ? "none" : "";
+  if (location.hostname !== "gym-liff.vercel.app" || privatePlan || !plan) {
     renewPaymentMethod.value = "";
     renewTransferBox.style.display = "none";
     renewSlipFile.value = "";
     renewSlipFileName.textContent = "";
-    renewPriceSummary.textContent = "รอผู้ดูแลกำหนดราคาและแจ้งยอดผ่าน LINE";
-  } else if (!plan) renewPriceSummary.textContent = "";
+  }
+  if (privatePlan) renewPriceSummary.textContent = "รอผู้ดูแลกำหนดราคาและแจ้งยอดผ่าน LINE";
+  else if (!plan) renewPriceSummary.textContent = "";
   else if (!renewPrices) renewPriceSummary.textContent = "ยังไม่สามารถโหลดราคาได้";
   else if (!Object.prototype.hasOwnProperty.call(renewPrices,plan)) renewPriceSummary.textContent = "แพ็กเกจนี้ไม่สามารถใช้กับบัญชีของคุณได้";
   else renewPriceSummary.textContent = "สรุปยอดชำระ: " + Number(renewPrices[plan]).toLocaleString("th-TH") + " บาท";
