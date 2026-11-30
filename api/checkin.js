@@ -684,6 +684,13 @@ if (mode === "renew_request_test") {
     const prices = MEMBERSHIP_PRICES[rows[0]?.nationality];
     if (!prices || !Object.prototype.hasOwnProperty.call(prices,plan)) return json({error:"แพ็กเกจไม่ถูกต้อง"},400);
     amount = prices[plan];
+    const method=body.paymentMethod, slip=body.slip_data;
+    if(!['cash','transfer'].includes(method)|| (method==='transfer'&&!slip))return json({error:'กรุณาเลือกวิธีชำระเงินและแนบสลิปเมื่อโอน'},400);
+    if(slip!=null && (typeof slip!=='string'||slip.length>1400000||!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(slip)))return json({error:'JPEG/PNG ไม่เกิน 1 MB'},400);
+    const saved=await renewalTestSupabase.request('rpc/gym_submit_regular_renewal_test',{method:'POST',body:JSON.stringify({p_member_id:ms[0].id,p_name:ms[0].display_name||ms[0].nickname||'สมาชิก',p_plan:plan,p_note:note,p_amount:amount,p_method:method,p_slip:slip||null})});
+    if(saved.status===409)return json({error:'มีคำขอทดสอบแพ็กเกจนี้แล้ว'},409);
+    if(!saved.ok)return json({error:'บันทึกการชำระเงินทดสอบไม่สำเร็จ'},502);
+    return json({success:true});
   }
   const r = await renewalTestSupabase.request("gym_renewal_request_test",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({member_id:ms[0].id,member_name:ms[0].display_name || ms[0].nickname || "สมาชิก",membership_plan:plan,note,amount})});
   if (r.status === 409) return json({error:"มีคำขอทดสอบแพ็กเกจนี้แล้ว"},409);
