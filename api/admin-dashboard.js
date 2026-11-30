@@ -1124,6 +1124,15 @@ const registrationsWithSlips =
         };
       });
 let pendingRenewals = [];
+let renewalTestRequests = [];
+let renewalTestError = false;
+if (isOwner && process.env.VERCEL_ENV === "preview") {
+  try {
+    const r = await supabase.request("gym_renewal_request_test?select=*&order=created_at.desc&limit=100");
+    if (!r.ok) throw Error("test requests unavailable");
+    renewalTestRequests = await r.json();
+  } catch(e) { renewalTestError = true; }
+}
 
 if (isOwner) {
   const renewalResponse = await supabase.request(
@@ -1441,6 +1450,8 @@ return json({
   pendingRenewals.length,
 
 pendingRenewals,
+renewalTestRequests,
+renewalTestError,
 
 finance,
 
