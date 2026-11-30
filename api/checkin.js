@@ -13,14 +13,23 @@ const renewalPaymentTest = {async fetch(request, body){
  if(members.length!==1)return renewalTestJson({error:'Member not found'},404);
  const transactions=await get(`membership_transactions?member_id=eq.${members[0].id}&transaction_type=eq.renewal&payment_status=eq.pending&select=id`);
  const ids=transactions.map(t=>String(t.id)).filter(x=>/^\d+$/.test(x));
- if(!ids.length)return renewalTestJson({quotes:[]});
- const quotes=await get(`gym_renewal_quote_test?transaction_id=in.(${ids.join(',')})&select=*`);
+ const quotes=ids.length?await get(`gym_renewal_quote_test?transaction_id=in.(${ids.join(',')})&select=*`):[];
+ const requests=await get(`gym_renewal_request_test?member_id=eq.${members[0].id}&select=id,membership_plan`);
+ const privateIds=requests.map(x=>String(x.id)).filter(x=>/^\d+$/.test(x));
+ const privateQuotes=privateIds.length?await get(`gym_private_request_quote_test?request_id=in.(${privateIds.join(',')})&notified_at=not.is.null&select=*`):[];
+ for(const q of privateQuotes) quotes.push({...q,source:'private',package_type:requests.find(r=>String(r.id)===String(q.request_id)).membership_plan,updated_at:q.created_at});
  if(b.action==='list')return renewalTestJson({quotes});
  if(b.action!=='submit')return renewalTestJson({error:'Invalid action'},400);
- const q=quotes.find(x=>String(x.transaction_id)===String(b.transaction_id));
+ const q=quotes.find(x=>b.source==='private'?x.source==='private'&&String(x.request_id)===String(b.request_id):x.source!=='private'&&String(x.transaction_id)===String(b.transaction_id));
  if(!q||q.updated_at!==b.quote_updated_at)return renewalTestJson({error:'Quote changed; reload'},409);
  const slip=b.slip_data;
  if(typeof slip!=='string'||slip.length>1400000||!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(slip))return renewalTestJson({error:'JPEG/PNG only, max 1 MB'},400);
+ if(q.source==='private'){
+ const r=await renewalTestSupabase.request('gym_private_slip_test',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({request_id:q.request_id,amount:q.amount,slip_data:slip})});
+ if(r.status===409)return renewalTestJson({error:'Already submitted'},409);
+ if(!r.ok)return renewalTestJson({error:'Save failed'},502);
+ return renewalTestJson({success:true});
+ }
  const r=await renewalTestSupabase.request('gym_renewal_slip_test',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({transaction_id:q.transaction_id,quote_updated_at:q.updated_at,amount:q.amount,slip_data:slip})});
  if(r.status===409)return renewalTestJson({error:'Already submitted'},409);
  if(!r.ok)return renewalTestJson({error:'Save failed'},502);
