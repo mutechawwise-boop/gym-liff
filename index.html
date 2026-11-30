@@ -1263,7 +1263,7 @@
     style="display:none; margin-top:16px;"
   >
     <img
-      src="/images/payment-qr.jpg"
+      id="renewQrImage" src="/images/payment-qr.jpg"
       alt="QR Payment"
       style="width:100%; max-width:240px;"
     >
@@ -2441,7 +2441,7 @@ renewButton.addEventListener(
     if (renewIsPreview) {
       renewFormContent.hidden = false; renewSuccess.hidden = true;
       submitRenewButton.disabled = false; submitRenewButton.textContent = "ส่งคำขอต่ออายุ";
-      renewPlan.value = ""; renewNote.value = "";
+      renewPlan.value = ""; renewNote.value = ""; renewPaymentMethod.value = ""; renewSlipFile.value = "";
     }
     loadRenewPrices();
   }
@@ -2460,8 +2460,8 @@ const renewPaymentFields = document.getElementById("renewPaymentFields");
 function refreshRenewPrice() {
   const plan = renewPlan.value;
   const privatePlan = plan === "private_monthly" || plan === "private_session";
-  renewPaymentFields.style.display = (location.hostname !== "gym-liff.vercel.app" || privatePlan || !plan) ? "none" : "";
-  if (location.hostname !== "gym-liff.vercel.app" || privatePlan || !plan) {
+  renewPaymentFields.style.display = (privatePlan || !plan) ? "none" : "";
+  if (privatePlan || !plan) {
     renewPaymentMethod.value = "";
     renewTransferBox.style.display = "none";
     renewSlipFile.value = "";
@@ -2487,10 +2487,11 @@ renewPlan.addEventListener("change",refreshRenewPrice);
 renewPaymentMethod.addEventListener(
   "change",
   () => {
+    document.getElementById("renewQrImage").hidden = renewPaymentMethod.value !== "transfer";
     if (renewPaymentMethod.value === "transfer") {
       renewTransferBox.style.display = "block";
     } else {
-  renewTransferBox.style.display = "none";
+  renewTransferBox.style.display = renewIsPreview && renewPaymentMethod.value === "cash" ? "block" : "none";
   renewSlipFile.value = "";
   renewSlipFileName.textContent = "";
 }
@@ -2520,10 +2521,13 @@ submitRenewButton.addEventListener(
         if (!privatePlan && (!renewPrices || !Object.prototype.hasOwnProperty.call(renewPrices,membershipPlan))) throw Error("กรุณาเลือกแพ็กเกจที่มีราคา");
         submitRenewButton.disabled = true;
         submitRenewButton.textContent = "กำลังส่งคำขอ…";
-        const r = await fetch("/api/checkin", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"renew_request_test",idToken:liff.getIDToken(),membershipPlan,note:renewNote.value.trim()})});
+        let paymentMethod=null, slip_data=null;
+        if(!privatePlan){paymentMethod=renewPaymentMethod.value; if(!["cash","transfer"].includes(paymentMethod))throw Error("กรุณาเลือกวิธีชำระเงิน");const f=renewSlipFile.files[0];if(paymentMethod==="transfer"&&!f)throw Error("กรุณาแนบหลักฐานการโอน");if(f){if(!["image/jpeg","image/png"].includes(f.type)||f.size>1048576)throw Error("ใช้ JPEG/PNG ไม่เกิน 1 MB");slip_data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error("อ่านไฟล์ไม่สำเร็จ"));reader.readAsDataURL(f);});}}
+        const r = await fetch("/api/checkin", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"renew_request_test",idToken:liff.getIDToken(),membershipPlan,note:renewNote.value.trim(),paymentMethod,slip_data})});
         const j = await r.json();
         if (!r.ok || !j.success) throw Error(j.error || "ส่งคำขอไม่สำเร็จ");
         document.getElementById("renewSuccessPlan").textContent = renewPlan.options[renewPlan.selectedIndex].textContent.trim();
+        renewSuccess.querySelector(".renew-summary + p").textContent=privatePlan?"รอรับรายละเอียดและยอดชำระผ่าน LINE":"รอผู้ดูแลตรวจสอบการชำระเงิน";
         renewFormContent.hidden = true;
         renewSuccess.hidden = false;
         submitRenewButton.textContent = "ส่งคำขอแล้ว";
