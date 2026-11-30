@@ -512,6 +512,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         const plan=priv?r.membership_plan:(q.package_type==='session'||q.package_type==='monthly'?r.membership_plan:q.package_type||r.membership_plan);
         const count=q.total_sessions??null;
         const card=await pushMemberCard(m.line_user_id,{...m,membership_plan:plan,member_status:'test',membership_start_date:q.start_date,membership_expiry_date:q.expiry_date,total_sessions:count,remaining_sessions:count},'ตัวอย่าง Member Card (ทดสอบ)',{preview:true});
+        if(card?.type!=="flex") return json({error:"Preview payload missing; verify deployed line.js"},500);
         return json({success:true,card,summary:{name:m.display_name||m.nickname||'สมาชิก',plan,amount:slip.amount,start:q.start_date,end:q.expiry_date,count},message:'ทดสอบเท่านั้น: อนุมัติหลักฐานแล้ว ยังไม่รับเงินจริงหรือเปิดสิทธิ์สมาชิก'});
       }
       if (requestUrl.searchParams.get("mode") === "payment-review-test") {
