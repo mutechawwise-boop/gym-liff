@@ -971,6 +971,7 @@
       <div class="report-controls"><button type="submit">บันทึกร่างทดสอบ</button></div><p id="pkgResult" role="status"></p>
     </form>
   </details>
+  <div id="renewalTestRequests" hidden></div>
   <div
     id="membershipRenewalList"
     class="empty-state"
@@ -1666,6 +1667,10 @@ const pendingRenewalCount =
 const membershipRenewalList =
   document.getElementById("membershipRenewalList");
 
+const testBox = document.getElementById("renewalTestRequests");
+const testRows = data.renewalTestRequests || [];
+testBox.hidden = !testRows.length && !data.renewalTestError;
+testBox.innerHTML = '<h3>คำขอต่ออายุทดสอบ (ไม่ใช่รายการจริง)</h3>' + (data.renewalTestError ? '<p>โหลดรายการทดสอบไม่สำเร็จ ตรวจสอบ SQL</p>' : testRows.map(r => `<article class="owner-stat"><strong>${escapeRegistration(r.member_name)}</strong><p>แพ็กเกจ: ${escapeRegistration(({private_monthly:"Private รายเดือน",private_session:"Private รายครั้ง"})[r.membership_plan] || r.membership_plan)}</p><p>ยอด: ${r.amount == null ? "รอกำหนดราคา" : Number(r.amount).toLocaleString("th-TH") + " บาท"}</p><p>หมายเหตุ: ${escapeRegistration(r.note || "-")}</p><p>รอตรวจสอบ (ทดสอบ)</p></article>`).join(""));
 pendingRenewalCount.textContent =
   `${data.pendingRenewalCount ?? 0} รายการ`;
 
