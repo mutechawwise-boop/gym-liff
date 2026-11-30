@@ -1217,7 +1217,7 @@
 <p id="renewPriceSummary" role="status" style="font-weight:700;color:#991b1b"></p>
 <label for="renewNote">หมายเหตุเพิ่มเติม (ไม่บังคับ)</label>
 <textarea id="renewNote" maxlength="1000" rows="3" style="width:100%;box-sizing:border-box" placeholder="ระบุรายละเอียดเพิ่มเติม"></textarea>
-<p id="renewPreviewHint" style="font-size:13px;color:#666">ทดสอบหน้าจอเท่านั้น: Private และหมายเหตุยังไม่ส่งเข้าฐานข้อมูล</p>
+<p id="renewPreviewHint" style="font-size:13px;color:#666">ทดสอบส่งคำขอแยกจากระบบจริง — ไม่ต้องโอนเงินหรือใช้สลิปจริง</p>
 <div id="renewPaymentFields">
 
   <label for="renewPaymentMethod">
@@ -2474,7 +2474,18 @@ submitRenewButton.addEventListener(
       const membershipPlan =
         renewPlan.value;
 
-      if (membershipPlan.startsWith("private_") || renewNote.value.trim()) throw new Error("ขั้นนี้ทดสอบหน้าจอเท่านั้น ยังไม่เปิดรับคำขอ Private หรือบันทึกหมายเหตุ");
+      if (location.hostname !== "gym-liff.vercel.app") {
+        const privatePlan = ["private_monthly", "private_session"].includes(membershipPlan);
+        if (!privatePlan && (!renewPrices || !Object.prototype.hasOwnProperty.call(renewPrices,membershipPlan))) throw Error("กรุณาเลือกแพ็กเกจที่มีราคา");
+        submitRenewButton.disabled = true;
+        const r = await fetch("/api/checkin", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"renew_request_test",idToken:liff.getIDToken(),membershipPlan,note:renewNote.value.trim()})});
+        const j = await r.json();
+        if (!r.ok || !j.success) throw Error(j.error || "ส่งคำขอไม่สำเร็จ");
+        renewStatus.textContent = "ส่งคำขอทดสอบแล้ว กรุณาตรวจสอบใน Owner";
+        submitRenewButton.textContent = "ส่งคำขอแล้ว";
+        return;
+      }
+      if (membershipPlan.startsWith("private_") || renewNote.value.trim()) throw Error("ยังไม่เปิดรับคำขอ Private หรือบันทึกหมายเหตุในระบบจริง");
       if (!renewPrices || !Object.prototype.hasOwnProperty.call(renewPrices,membershipPlan)) throw new Error("กรุณาเลือกแพ็กเกจที่มีราคา");
       const paymentMethod =
         renewPaymentMethod.value;
