@@ -495,6 +495,28 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "payment-review-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
+        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error("Lookup failed");return r.json();};
+        if(request.method==="GET" && !requestUrl.searchParams.has("id")) {
+          const rows=[];
+          for(const [source,table,key,qt] of [["private","gym_private_slip_test","request_id","gym_private_request_quote_test"],["regular","gym_renewal_slip_test","transaction_id","gym_renewal_quote_test"]]) {
+            const slips=await get(`${table}?select=${key},amount,submitted_at,review_status,review_reason&order=submitted_at.desc&limit=100`);
+            for(const slip of slips){const id=String(slip[key]);if(!/^\d+$/.test(id))continue;
+              const [q]=await get(`${qt}?${key}=eq.${id}&select=*`);
+              const [r]=await get(source==="private"?`gym_renewal_request_test?id=eq.${id}&select=member_name,membership_plan`:`membership_transactions?id=eq.${id}&select=membership_plan,members(display_name,nickname)`);
+              rows.push({...slip,id,source,quote:q||null,name:r?.member_name||r?.members?.display_name||r?.members?.nickname||"สมาชิก",plan:r?.membership_plan||q?.package_type});
+            }
+          }return json({rows});
+        }
+        const b=request.method==="POST"?await request.json():Object.fromEntries(requestUrl.searchParams);
+        const id=String(b.id||"");if(!/^\d{1,18}$/.test(id)||!['private','regular'].includes(b.source))return json({error:"Invalid ID"},400);
+        const table=b.source==='private'?'gym_private_slip_test':'gym_renewal_slip_test',key=b.source==='private'?'request_id':'transaction_id';
+        if(request.method==='GET'){const [r]=await get(`${table}?${key}=eq.${id}&select=slip_data`);return r?json(r):json({error:'Not found'},404);}
+        const reason=String(b.reason||'').trim();if(!['approved','rejected'].includes(b.status)||reason.length>1000||(b.status==='rejected'&&!reason))return json({error:'Invalid review'},400);
+        const r=await supabase.request(`${table}?${key}=eq.${id}&review_status=eq.pending&submitted_at=eq.${encodeURIComponent(String(b.submitted_at||''))}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({review_status:b.status,review_reason:reason||null,reviewed_at:new Date().toISOString()})});
+        if(!r.ok)return json({error:'Review failed'},502);if(!(await r.json()).length)return json({error:'รายการเปลี่ยนแล้ว กรุณาโหลดใหม่'},409);return json({success:true});
+      }
       if (requestUrl.searchParams.get("mode") === "private-notify-test") {
         if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
         if(request.method!=="POST")return json({error:"POST only"},405);
