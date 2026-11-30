@@ -495,6 +495,28 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "private-request-quote-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({success:false,error:"Owner preview only"},403);
+        if (request.method !== "POST") return json({success:false,error:"POST only"},405);
+        const b=await request.json(), id=String(b.id||"");
+        if (!/^[1-9]\d{0,15}$/.test(id)) return json({success:false,error:"Invalid ID"},400);
+        const r=await supabase.request(`gym_renewal_request_test?id=eq.${id}&select=*&limit=1`);
+        if(!r.ok) return json({success:false,error:"Lookup failed"},502);
+        const [q]=await r.json();
+        if(!q || !["private_monthly","private_session"].includes(q.membership_plan)) return json({success:false,error:"ไม่พบคำขอ Private"},404);
+        const session=q.membership_plan==="private_session", count=session?Number(b.count):null, price=Number(b.price), a=b.start_date,z=b.expiry_date,terms=String(b.terms||"");
+        const cents=Math.round(price*100), total=cents*(session?count:1);
+        const validDate=d=>typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+"T00:00:00Z"))&&new Date(d+"T00:00:00Z").toISOString().slice(0,10)===d;
+        if(!Number.isSafeInteger(cents)||cents<=0||Math.abs(price*100-cents)>1e-6||(session&&(!Number.isSafeInteger(count)||count<1||count>10000))||!Number.isSafeInteger(total)||total>=1e12||!validDate(a)||!validDate(z)||a<getBangkokDateString()||z<a||terms.length>1000) return json({success:false,error:"ตรวจสอบราคา จำนวนครั้ง และวันที่"},400);
+        const [mr,pr]=await Promise.all([supabase.request(`members?id=eq.${q.member_id}&select=membership_expiry_date&limit=1`),supabase.request(`gym_membership_packages?member_id=eq.${q.member_id}&select=start_date,expiry_date`)]);
+        if(!mr.ok||!pr.ok)return json({success:false,error:"ตรวจสอบแพ็กเกจเดิมไม่สำเร็จ"},502);
+        const [m]=await mr.json(), packages=await pr.json();
+        if(!m||(m.membership_expiry_date&&a<=m.membership_expiry_date)||packages.some(p=>a<=p.expiry_date&&z>=p.start_date))return json({success:false,error:"วันที่ซ้อนกับแพ็กเกจเดิม"},409);
+        const quote={request_id:id,unit_price:cents/100,total_sessions:count,amount:total/100,start_date:a,expiry_date:z,terms};
+        const save=await supabase.request("gym_private_request_quote_test",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(quote)});
+        if(!save.ok)return json({success:false,error:save.status===409?"บันทึกราคาแล้ว":"บันทึกราคาไม่สำเร็จ"},save.status===409?409:502);
+        return json({success:true,quote});
+      }
       if (requestUrl.searchParams.get("mode") === "package-quote-test") {
         if (!isOwner) return json({success:false,error:"Owner only"},403);
         if (request.method !== "POST") return json({success:false,error:"POST only"},405);
@@ -1131,6 +1153,10 @@ if (isOwner && process.env.VERCEL_ENV === "preview") {
     const r = await supabase.request("gym_renewal_request_test?select=*&order=created_at.desc&limit=100");
     if (!r.ok) throw Error("test requests unavailable");
     renewalTestRequests = await r.json();
+    const qr=await supabase.request("gym_private_request_quote_test?select=*");
+    if(!qr.ok) throw Error("test quotes unavailable");
+    const quotes=await qr.json();
+    renewalTestRequests=renewalTestRequests.map(r=>({...r,private_quote:quotes.find(q=>String(q.request_id)===String(r.id))||null}));
   } catch(e) { renewalTestError = true; }
 }
 
