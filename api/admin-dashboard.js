@@ -495,6 +495,33 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "renewal-line-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview" || request.method !== "POST") return json({error:"Owner preview only"},403);
+        const b=await request.json(), id=String(b.id||"");
+        if(!/^\d{1,18}$/.test(id)||!['private','regular'].includes(b.source)||!['quote','review'].includes(b.event))return json({error:'Invalid request'},400);
+        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error('Lookup failed');return (await r.json())[0];};
+        const priv=b.source==='private', key=priv?'request_id':'transaction_id';
+        const req=await get((priv?'gym_renewal_request_test':'membership_transactions')+'?id=eq.'+id+'&select=member_id,membership_plan');
+        const allowed=process.env.GAMBIT_TEST_LINE_USER_ID;
+        if(!req||String(req.member_id)!=='18'||!/^U[a-f0-9]{32}$/i.test(allowed||''))return json({error:'อนุญาตเฉพาะ Cholmark และต้องตั้งค่า GAMBIT_TEST_LINE_USER_ID'},403);
+        const member=await get('members?id=eq.18&select=line_user_id');
+        if(member?.line_user_id!==allowed)return json({error:'บัญชีทดสอบไม่ตรงกัน'},403);
+        const q=await get((priv?'gym_private_request_quote_test':'gym_renewal_quote_test')+'?'+key+'=eq.'+id+'&select=*');
+        if(!q||(priv&&!q.notified_at))return json({error:'ยังไม่เปิดยอด'},409);
+        let eventKey='quote:'+String(priv?q.created_at:q.updated_at), heading='แจ้งยอดชำระ (ทดสอบ)', reason='';
+        if(b.event==='review'){
+          const slip=await get((priv?'gym_private_slip_test':'gym_renewal_slip_test')+'?'+key+'=eq.'+id+'&select=review_status,review_reason,reviewed_at');
+          if(!slip||!['approved','rejected'].includes(slip.review_status)||!slip.reviewed_at)return json({error:'ยังไม่ได้ตรวจสอบ'},409);
+          eventKey='review:'+slip.reviewed_at; heading=slip.review_status==='approved'?'อนุมัติการชำระเงิน (ทดสอบ)':'กรุณาแนบหลักฐานใหม่ (ทดสอบ)';reason=slip.review_reason||'';
+        } else if(!['cash','transfer'].includes(q.payment_method))return json({error:'ยังไม่ได้กำหนดวิธีชำระเงิน'},409);
+        const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)return json({error:'LINE token missing'},503);
+        const {createHash}=await import('node:crypto');const h=createHash('sha256').update(b.source+':'+id+':'+eventKey).digest('hex');const retry=h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);
+        const plan=({private_session:'Private รายครั้ง',private_monthly:'Private รายเดือน',session:'รายครั้ง',monthly:'รายเดือน',class_pass_4:'Class Pass 4 ครั้ง',class_pass_8:'Class Pass 8 ครั้ง',class_pass_12:'Class Pass 12 ครั้ง',adult_monthly:'Adult Monthly',kids_monthly:'Kids Monthly',drop_in:'Drop In'})[priv?req.membership_plan:q.package_type]||'แพ็กเกจสมาชิก';
+        const message={type:'template',altText:heading,template:{type:'buttons',text:(heading+'\n'+plan+' · '+Number(q.amount).toLocaleString('th-TH')+' บาท\n'+(q.payment_method==='cash'?'เงินสด':q.payment_method==='transfer'?'เงินโอน':'ไม่ระบุวิธี')+'\n'+q.start_date+' – '+q.expiry_date+(reason?'\n'+reason:'')).slice(0,160),actions:[{type:'uri',label:'ดูยอด / แนบหลักฐาน',uri:'https://liff.line.me/2010879060-7cTqfuRJ'}]}};
+        const result=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Line-Retry-Key':retry},body:JSON.stringify({to:allowed,messages:[message]})});
+        if(!result.ok&&!(result.status===409&&result.headers.get('x-line-accepted-request-id')))return json({error:'LINE ส่งไม่สำเร็จ ('+result.status+')'},502);
+        return json({success:true,duplicate:result.status===409});
+      }
       if (requestUrl.searchParams.get("mode") === "payment-review-test") {
         if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
         const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error("Lookup failed");return r.json();};
