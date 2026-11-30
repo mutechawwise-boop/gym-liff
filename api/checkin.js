@@ -19,15 +19,21 @@ const renewalPaymentTest = {async fetch(request, body){
  const privateQuotes=privateIds.length?await get(`gym_private_request_quote_test?request_id=in.(${privateIds.join(',')})&notified_at=not.is.null&select=*`):[];
  for(const q of privateQuotes) quotes.push({...q,source:'private',package_type:requests.find(r=>String(r.id)===String(q.request_id)).membership_plan,updated_at:q.created_at});
  if(b.action==='list'){
- const oldSlips=ids.length?await get(`gym_renewal_slip_test?transaction_id=in.(${ids.join(',')})&select=transaction_id`):[];
- const privateSlips=privateIds.length?await get(`gym_private_slip_test?request_id=in.(${privateIds.join(',')})&select=request_id`):[];
- return renewalTestJson({quotes:quotes.map(q=>({...q,submitted:q.source==='private'?privateSlips.some(s=>String(s.request_id)===String(q.request_id)):oldSlips.some(s=>String(s.transaction_id)===String(q.transaction_id))}))});
+ const oldSlips=ids.length?await get(`gym_renewal_slip_test?transaction_id=in.(${ids.join(',')})&select=transaction_id,review_status,review_reason`):[];
+ const privateSlips=privateIds.length?await get(`gym_private_slip_test?request_id=in.(${privateIds.join(',')})&select=request_id,review_status,review_reason`):[];
+ return renewalTestJson({quotes:quotes.map(q=>{const row=q.source==='private'?privateSlips.find(s=>String(s.request_id)===String(q.request_id)):oldSlips.find(s=>String(s.transaction_id)===String(q.transaction_id));return {...q,submitted:!!row,review_status:row?.review_status||null,review_reason:row?.review_reason||null};})});
  }
  if(b.action!=='submit')return renewalTestJson({error:'Invalid action'},400);
  const q=quotes.find(x=>b.source==='private'?x.source==='private'&&String(x.request_id)===String(b.request_id):x.source!=='private'&&String(x.transaction_id)===String(b.transaction_id));
  if(!q||q.updated_at!==b.quote_updated_at)return renewalTestJson({error:'Quote changed; reload'},409);
  const slip=b.slip_data;
  if(typeof slip!=='string'||slip.length>1400000||!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(slip))return renewalTestJson({error:'JPEG/PNG only, max 1 MB'},400);
+ const table=q.source==='private'?'gym_private_slip_test':'gym_renewal_slip_test',key=q.source==='private'?'request_id':'transaction_id',id=q[key];
+ const existing=await get(`${table}?${key}=eq.${id}&select=review_status,submitted_at,amount`);
+ if(existing.length){const old=existing[0];if(old.review_status!=='rejected')return renewalTestJson({error:'Already submitted'},409);
+ if(Number(old.amount)!==Number(q.amount))return renewalTestJson({error:'Quote changed'},409);
+ const r=await renewalTestSupabase.request(`${table}?${key}=eq.${id}&review_status=eq.rejected&submitted_at=eq.${encodeURIComponent(old.submitted_at)}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({slip_data:slip,submitted_at:new Date().toISOString(),review_status:'pending',review_reason:null,reviewed_at:null})});
+ if(!r.ok)return renewalTestJson({error:'Save failed'},502);if(!(await r.json()).length)return renewalTestJson({error:'Reload required'},409);return renewalTestJson({success:true});}
  if(q.source==='private'){
  const r=await renewalTestSupabase.request('gym_private_slip_test',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({request_id:q.request_id,amount:q.amount,slip_data:slip})});
  if(r.status===409)return renewalTestJson({error:'Already submitted'},409);
