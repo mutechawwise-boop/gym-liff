@@ -828,7 +828,28 @@
     grid-template-columns: 1fr;
   }
 }
-  </style>
+  
+#renewPanel.renew-preview-ui {background:#fff;color:#171717;border:1px solid #e5e5e5;border-radius:22px;padding:clamp(16px,4vw,28px);box-sizing:border-box;text-align:left;box-shadow:0 8px 24px #0000000a;max-width:620px;margin-left:auto;margin-right:auto;}
+#renewPanel.renew-preview-ui .history-header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px;}
+#renewPanel.renew-preview-ui h2 {margin:0;font-size:24px;color:#171717;}
+#renewPanel.renew-preview-ui #closeRenewButton {width:auto;background:#f4f4f5;color:#222;border:0;border-radius:12px;padding:10px 16px;font:inherit;}
+#renewPanel.renew-preview-ui label {display:block;text-align:left;font-weight:600;margin:18px 0 8px;color:#222;}
+#renewPanel.renew-preview-ui select,#renewPanel.renew-preview-ui textarea {display:block;width:100%;box-sizing:border-box;border:1px solid #d4d4d4;border-radius:12px;padding:14px;background:#fff;color:#171717;font:inherit;font-size:16px;min-height:48px;}
+#renewPanel.renew-preview-ui textarea {min-height:100px;resize:vertical;}
+#renewPanel.renew-preview-ui #renewPriceSummary:not(:empty) {background:#faf3f3;border-radius:12px;padding:14px;font-size:14px;line-height:1.6;margin:12px 0;}
+#renewPanel.renew-preview-ui #renewPreviewHint {font-size:12px!important;line-height:1.6;margin:14px 0;color:#666!important;}
+#renewPanel.renew-preview-ui #submitRenewButton,#renewPanel.renew-preview-ui #renewBackButton {display:block;width:100%;border:0;border-radius:12px;background:#171717;color:#fff;padding:15px;font:inherit;font-weight:700;min-height:50px;}
+#renewPanel.renew-preview-ui #submitRenewButton:disabled {opacity:.55;}
+#renewPanel.renew-preview-ui #renewStatus:not(:empty) {padding:12px;border-radius:10px;background:#fff1f2;color:#991b1b;font-size:14px;}
+#renewPanel.renew-preview-ui #renewStatus:empty {display:none;}
+#renewPanel.renew-preview-ui #renewSuccess {text-align:center;padding:22px 0 0;}
+#renewPanel.renew-preview-ui #renewSuccess p {line-height:1.6;color:#525252;}
+#renewPanel.renew-preview-ui #renewSuccess .renew-check {font-size:40px;color:#15803d;line-height:1.4;}
+#renewPanel.renew-preview-ui #renewSuccess h3 {font-size:23px;margin:8px 0;color:#171717;}
+#renewPanel.renew-preview-ui #renewSuccess .renew-summary {background:#f5f5f5;border-radius:12px;padding:14px;margin:18px 0;text-align:left;}
+#renewPanel [hidden] {display:none!important;}
+
+</style>
 </head>
 
 <body>
@@ -1181,6 +1202,7 @@
     </button>
   </div>
 
+  <div id="renewFormContent">
   <label for="renewPlan">
     แพ็กเกจ
   </label>
@@ -1271,7 +1293,15 @@
     ส่งคำขอต่ออายุ
   </button>
 
-  <p id="renewStatus"></p>
+  <p id="renewStatus" role="status" aria-live="polite"></p>
+</div>
+<div id="renewSuccess" hidden aria-live="polite">
+  <div class="renew-check" aria-hidden="true">✓</div><h3>ส่งคำขอสำเร็จ</h3>
+  <p>ผู้ดูแลได้รับคำขอต่ออายุของคุณแล้ว</p>
+  <div class="renew-summary"><strong id="renewSuccessPlan"></strong><p>สถานะ: รอผู้ดูแลตรวจสอบ</p></div>
+  <p>รอรับรายละเอียดและยอดชำระผ่าน LINE</p><p style="font-size:12px">ระบบทดสอบ — ไม่ใช่คำขอจริง</p>
+  <button type="button" id="renewBackButton">กลับหน้าบัตรสมาชิก</button>
+</div>
 </section>
     <section id="result" class="result">
       <div class="result-icon">✅</div>
@@ -2395,6 +2425,11 @@ closeHistoryButton.addEventListener(
     historyPanel.style.display = "none";
   }
 );
+const renewIsPreview = location.hostname !== "gym-liff.vercel.app";
+if (renewIsPreview) renewPanel.classList.add("renew-preview-ui");
+const renewFormContent = document.getElementById("renewFormContent");
+const renewSuccess = document.getElementById("renewSuccess");
+document.getElementById("renewBackButton").addEventListener("click", () => { renewPanel.style.display = "none"; });
 renewButton.addEventListener(
   "click",
   () => {
@@ -2403,6 +2438,11 @@ renewButton.addEventListener(
 
     renewPanel.style.display = "block";
     renewStatus.textContent = "";
+    if (renewIsPreview) {
+      renewFormContent.hidden = false; renewSuccess.hidden = true;
+      submitRenewButton.disabled = false; submitRenewButton.textContent = "ส่งคำขอต่ออายุ";
+      renewPlan.value = ""; renewNote.value = "";
+    }
     loadRenewPrices();
   }
 );
@@ -2479,10 +2519,13 @@ submitRenewButton.addEventListener(
         const privatePlan = ["private_monthly", "private_session"].includes(membershipPlan);
         if (!privatePlan && (!renewPrices || !Object.prototype.hasOwnProperty.call(renewPrices,membershipPlan))) throw Error("กรุณาเลือกแพ็กเกจที่มีราคา");
         submitRenewButton.disabled = true;
+        submitRenewButton.textContent = "กำลังส่งคำขอ…";
         const r = await fetch("/api/checkin", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"renew_request_test",idToken:liff.getIDToken(),membershipPlan,note:renewNote.value.trim()})});
         const j = await r.json();
         if (!r.ok || !j.success) throw Error(j.error || "ส่งคำขอไม่สำเร็จ");
-        renewStatus.textContent = "ส่งคำขอทดสอบแล้ว กรุณาตรวจสอบใน Owner";
+        document.getElementById("renewSuccessPlan").textContent = renewPlan.options[renewPlan.selectedIndex].textContent.trim();
+        renewFormContent.hidden = true;
+        renewSuccess.hidden = false;
         submitRenewButton.textContent = "ส่งคำขอแล้ว";
         return;
       }
