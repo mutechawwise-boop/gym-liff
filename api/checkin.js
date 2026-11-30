@@ -18,7 +18,11 @@ const renewalPaymentTest = {async fetch(request, body){
  const privateIds=requests.map(x=>String(x.id)).filter(x=>/^\d+$/.test(x));
  const privateQuotes=privateIds.length?await get(`gym_private_request_quote_test?request_id=in.(${privateIds.join(',')})&notified_at=not.is.null&select=*`):[];
  for(const q of privateQuotes) quotes.push({...q,source:'private',package_type:requests.find(r=>String(r.id)===String(q.request_id)).membership_plan,updated_at:q.created_at});
- if(b.action==='list')return renewalTestJson({quotes});
+ if(b.action==='list'){
+ const oldSlips=ids.length?await get(`gym_renewal_slip_test?transaction_id=in.(${ids.join(',')})&select=transaction_id`):[];
+ const privateSlips=privateIds.length?await get(`gym_private_slip_test?request_id=in.(${privateIds.join(',')})&select=request_id`):[];
+ return renewalTestJson({quotes:quotes.map(q=>({...q,submitted:q.source==='private'?privateSlips.some(s=>String(s.request_id)===String(q.request_id)):oldSlips.some(s=>String(s.transaction_id)===String(q.transaction_id))}))});
+ }
  if(b.action!=='submit')return renewalTestJson({error:'Invalid action'},400);
  const q=quotes.find(x=>b.source==='private'?x.source==='private'&&String(x.request_id)===String(b.request_id):x.source!=='private'&&String(x.transaction_id)===String(b.transaction_id));
  if(!q||q.updated_at!==b.quote_updated_at)return renewalTestJson({error:'Quote changed; reload'},409);
