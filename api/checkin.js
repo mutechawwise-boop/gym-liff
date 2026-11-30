@@ -647,6 +647,30 @@ if (mode === "payment_history") {
 // ส่งคำขอต่ออายุสมาชิก
 // =====================================
 
+if (mode === "renew_request_test") {
+  if (process.env.VERCEL_ENV !== "preview") return json({error:"Preview only"},403);
+  const plan = String(body.membershipPlan || "");
+  const note = body.note;
+  if (typeof note !== "string" || note.length > 1000) return json({error:"หมายเหตุไม่เกิน 1000 ตัวอักษร"},400);
+  const privatePlan = ["private_monthly","private_session"].includes(plan);
+  const mr = await renewalTestSupabase.request(`members?line_user_id=eq.${encodeURIComponent(lineUserId)}&select=id,display_name,nickname`);
+  if (!mr.ok) return json({error:"อ่านสมาชิกไม่สำเร็จ"},502);
+  const ms = await mr.json();
+  if (ms.length !== 1) return json({error:"ไม่พบสมาชิกหรือบัญชีซ้ำ"},404);
+  let amount = null;
+  if (!privatePlan) {
+    const rr = await renewalTestSupabase.request(`member_registration?line_user_id=eq.${encodeURIComponent(lineUserId)}&registration_status=eq.approved&select=nationality&order=created_at.desc&limit=1`);
+    if (!rr.ok) return json({error:"อ่านราคาไม่สำเร็จ"},502);
+    const rows = await rr.json();
+    const prices = MEMBERSHIP_PRICES[rows[0]?.nationality];
+    if (!prices || !Object.prototype.hasOwnProperty.call(prices,plan)) return json({error:"แพ็กเกจไม่ถูกต้อง"},400);
+    amount = prices[plan];
+  }
+  const r = await renewalTestSupabase.request("gym_renewal_request_test",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({member_id:ms[0].id,member_name:ms[0].display_name || ms[0].nickname || "สมาชิก",membership_plan:plan,note,amount})});
+  if (r.status === 409) return json({error:"มีคำขอทดสอบแพ็กเกจนี้แล้ว"},409);
+  if (!r.ok) {console.error("renew_request_test",r.status,await r.text());return json({error:"บันทึกคำขอทดสอบไม่สำเร็จ"},502);}
+  return json({success:true});
+}
 if (mode === "renew_prices") {
   const r = await fetch(`${supabaseUrl}/rest/v1/member_registration?line_user_id=eq.${encodeURIComponent(lineUserId)}&registration_status=eq.approved&select=nationality&order=created_at.desc&limit=1`, {headers: commonHeaders});
   if (!r.ok) return json({error:"โหลดราคาไม่สำเร็จ"},502);
