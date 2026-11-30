@@ -35,12 +35,13 @@ export async function pushLineMessage(lineUserId, message) {
 export async function pushMemberCard(
   lineUserId,
   member,
-  title = "ข้อมูลสมาชิก"
+  title = "ข้อมูลสมาชิก",
+  options = {}
 ) {
   const channelAccessToken =
     process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
-  if (!channelAccessToken) {
+  if (!channelAccessToken && !options.preview) {
     throw new Error(
       "LINE_CHANNEL_ACCESS_TOKEN is missing"
     );
@@ -77,7 +78,9 @@ export async function pushMemberCard(
     class_pass_4: "Class Pass 4 ครั้ง",
     class_pass_8: "Class Pass 8 ครั้ง",
     class_pass_12: "Class Pass 12 ครั้ง",
-    drop_in: "Drop-in"
+    drop_in: "Drop-in",
+    private_monthly: "Private รายเดือน",
+    private_session: "Private รายครั้ง"
   };
 
   const planText =
@@ -93,7 +96,7 @@ const isDropIn =
   membershipPlan === "drop_in";
 
 const isSessionBased =
-  isClassPass || isDropIn;
+  isClassPass || isDropIn || membershipPlan === "private_session";
   const remaining =
     member.remaining_sessions ?? 0;
 
@@ -429,7 +432,7 @@ const isSessionBased =
                 {
                   type: "text",
                   text:
-                    member.member_status ===
+                    options.preview ? "● TEST ONLY" : member.member_status ===
                     "active"
                       ? "● ACTIVE"
                       : "● INACTIVE",
@@ -537,6 +540,8 @@ const isSessionBased =
       ]
     }
   };
+
+  if (options.preview) return { type: "flex", altText: `${title} - GAMBIT JIUJITSU`, contents };
 
   const response = await fetch(
     "https://api.line.me/v2/bot/message/push",
