@@ -1,4 +1,3 @@
-import { pushMemberCard } from "./lib/line.js";
 import { activeCoach, issueCoachSession, passwordHash, newSalt } from "./lib/coach-auth.js";
 import { supabase } from "./lib/supabase.js";
 
@@ -496,25 +495,6 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
-      if (requestUrl.searchParams.get("mode") === "payment-card-preview-test") {
-        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
-        if(request.method !== "POST") return json({error:"POST only"},405);
-        const b=await request.json(), id=String(b.id||"");
-        if(!/^\d{1,18}$/.test(id)||!['private','regular'].includes(b.source)) return json({error:"Invalid ID"},400);
-        const priv=b.source==='private', key=priv?'request_id':'transaction_id';
-        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error('Lookup failed');return r.json();};
-        const [slip]=await get(`${priv?'gym_private_slip_test':'gym_renewal_slip_test'}?${key}=eq.${id}&select=amount,review_status`);
-        const [q]=await get(`${priv?'gym_private_request_quote_test':'gym_renewal_quote_test'}?${key}=eq.${id}&select=*`);
-        const [r]=await get(`${priv?'gym_renewal_request_test':'membership_transactions'}?id=eq.${id}&select=member_id,membership_plan`);
-        if(!slip||slip.review_status!=='approved'||!q||!r||Number(q.amount)!==Number(slip.amount))return json({error:'ไม่พบยอดที่อนุมัติแล้วหรือยอดไม่ตรงกัน'},409);
-        const [m]=await get(`members?id=eq.${encodeURIComponent(r.member_id)}&select=id,display_name,nickname,member_group,line_user_id`);
-        if(!m||!m.line_user_id)return json({error:'ไม่พบสมาชิกหรือ LINE'},404);
-        const plan=priv?r.membership_plan:(q.package_type==='session'||q.package_type==='monthly'?r.membership_plan:q.package_type||r.membership_plan);
-        const count=q.total_sessions??null;
-        const card=await pushMemberCard(m.line_user_id,{...m,membership_plan:plan,member_status:'test',membership_start_date:q.start_date,membership_expiry_date:q.expiry_date,total_sessions:count,remaining_sessions:count},'ตัวอย่าง Member Card (ทดสอบ)',{preview:true});
-        if(card?.type!=="flex") return json({error:"Preview payload missing; verify deployed line.js"},500);
-        return json({success:true,card,summary:{name:m.display_name||m.nickname||'สมาชิก',plan,amount:slip.amount,start:q.start_date,end:q.expiry_date,count},message:'ทดสอบเท่านั้น: อนุมัติหลักฐานแล้ว ยังไม่รับเงินจริงหรือเปิดสิทธิ์สมาชิก'});
-      }
       if (requestUrl.searchParams.get("mode") === "payment-review-test") {
         if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
         const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error("Lookup failed");return r.json();};
