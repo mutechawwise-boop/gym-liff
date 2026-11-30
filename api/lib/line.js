@@ -35,12 +35,13 @@ export async function pushLineMessage(lineUserId, message) {
 export async function pushMemberCard(
   lineUserId,
   member,
-  title = "ข้อมูลสมาชิก"
+  title = "ข้อมูลสมาชิก",
+  options = {}
 ) {
   const channelAccessToken =
     process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
-  if (!channelAccessToken) {
+  if (!channelAccessToken && !options.preview) {
     throw new Error(
       "LINE_CHANNEL_ACCESS_TOKEN is missing"
     );
@@ -59,8 +60,8 @@ export async function pushMemberCard(
     process.env.SUPABASE_SECRET_KEY;
 
   const displayName =
-    member.display_name ||
-    member.nickname ||
+    String(member.display_name || "").trim() ||
+    String(member.nickname || "").trim() ||
     "สมาชิก";
 
   const memberCode =
@@ -77,7 +78,9 @@ export async function pushMemberCard(
     class_pass_4: "Class Pass 4 ครั้ง",
     class_pass_8: "Class Pass 8 ครั้ง",
     class_pass_12: "Class Pass 12 ครั้ง",
-    drop_in: "Drop-in"
+    drop_in: "Drop-in",
+    private_monthly: "Private รายเดือน",
+    private_session: "Private รายครั้ง"
   };
 
   const planText =
@@ -93,7 +96,7 @@ const isDropIn =
   membershipPlan === "drop_in";
 
 const isSessionBased =
-  isClassPass || isDropIn;
+  isClassPass || isDropIn || membershipPlan === "private_session";
   const remaining =
     member.remaining_sessions ?? 0;
 
@@ -188,7 +191,7 @@ const isSessionBased =
     "ยังไม่ระบุสาย";
 
   const beltEnglish =
-    beltEnglishNames[beltCode] || "";
+    beltEnglishNames[beltCode] || (beltCode ? beltCode.replace(/_/g, " ").toUpperCase() : "NOT SPECIFIED");
 
   const beltColor =
     beltColors[beltCode] ||
@@ -429,7 +432,7 @@ const isSessionBased =
                 {
                   type: "text",
                   text:
-                    member.member_status ===
+                    options.preview ? "● TEST ONLY" : member.member_status ===
                     "active"
                       ? "● ACTIVE"
                       : "● INACTIVE",
@@ -537,6 +540,18 @@ const isSessionBased =
       ]
     }
   };
+
+  // LINE rejects empty text nodes, including nested Flex components.
+  function normalizeText(node) {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "text" && !Array.isArray(node.contents)) {
+      node.text = String(node.text ?? "").trim() || "-";
+    }
+    if (Array.isArray(node.contents)) node.contents.forEach(normalizeText);
+    if (node.body) normalizeText(node.body);
+  }
+  normalizeText(contents);
+  if (options.preview === true) return { type: "flex", altText: `${title} - GAMBIT JIUJITSU`, contents };
 
   const response = await fetch(
     "https://api.line.me/v2/bot/message/push",
