@@ -1,3 +1,70 @@
+import { supabase as renewalTestSupabase } from "./lib/supabase.js";
+const renewalTestJson=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+const renewalPaymentTest = {async fetch(request, body){
+ try {
+ if(process.env.VERCEL_ENV!=='preview') return renewalTestJson({error:'Preview only'},403);
+ if(request.method!=='POST')return renewalTestJson({error:'POST only'},405);
+ const b=body;
+ if(typeof b.idToken!=='string'||!process.env.LINE_CHANNEL_ID)return renewalTestJson({error:'LINE login required'},401);
+ const v=await fetch('https://api.line.me/oauth2/v2.1/verify',{method:'POST',body:new URLSearchParams({id_token:b.idToken,client_id:process.env.LINE_CHANNEL_ID})});
+ const profile=await v.json(); if(!v.ok||!profile.sub)return renewalTestJson({error:'LINE verification failed'},401);
+ const get=async path=>{const r=await renewalTestSupabase.request(path);if(!r.ok)throw Error('Database lookup failed');return r.json();};
+ const members=await get('members?line_user_id=eq.'+encodeURIComponent(profile.sub)+'&select=id');
+ if(members.length!==1)return renewalTestJson({error:'Member not found'},404);
+ const transactions=await get(`membership_transactions?member_id=eq.${members[0].id}&transaction_type=eq.renewal&payment_status=eq.pending&select=id`);
+ const ids=transactions.map(t=>String(t.id)).filter(x=>/^\d+$/.test(x));
+ const quotes=ids.length?await get(`gym_renewal_quote_test?transaction_id=in.(${ids.join(',')})&select=*`):[];
+ const requests=await get(`gym_renewal_request_test?member_id=eq.${members[0].id}&select=id,membership_plan`);
+ const privateIds=requests.map(x=>String(x.id)).filter(x=>/^\d+$/.test(x));
+ const privateQuotes=privateIds.length?await get(`gym_private_request_quote_test?request_id=in.(${privateIds.join(',')})&notified_at=not.is.null&select=*`):[];
+ for(const q of privateQuotes) quotes.push({...q,source:'private',package_type:requests.find(r=>String(r.id)===String(q.request_id)).membership_plan,updated_at:q.created_at});
+ if(b.action==='list'){
+ const oldSlips=ids.length?await get(`gym_renewal_slip_test?transaction_id=in.(${ids.join(',')})&select=transaction_id,review_status,review_reason`):[];
+ const privateSlips=privateIds.length?await get(`gym_private_slip_test?request_id=in.(${privateIds.join(',')})&select=request_id,review_status,review_reason`):[];
+ return renewalTestJson({quotes:quotes.map(q=>{const row=q.source==='private'?privateSlips.find(s=>String(s.request_id)===String(q.request_id)):oldSlips.find(s=>String(s.transaction_id)===String(q.transaction_id));return {...q,submitted:!!row,review_status:row?.review_status||null,review_reason:row?.review_reason||null};})});
+ }
+ if(b.action!=='submit')return renewalTestJson({error:'Invalid action'},400);
+ const q=quotes.find(x=>b.source==='private'?x.source==='private'&&String(x.request_id)===String(b.request_id):x.source!=='private'&&String(x.transaction_id)===String(b.transaction_id));
+ if(!q||q.updated_at!==b.quote_updated_at)return renewalTestJson({error:'Quote changed; reload'},409);
+ const slip=b.slip_data;
+ if(typeof slip!=='string'||slip.length>1400000||!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(slip))return renewalTestJson({error:'JPEG/PNG only, max 1 MB'},400);
+ const table=q.source==='private'?'gym_private_slip_test':'gym_renewal_slip_test',key=q.source==='private'?'request_id':'transaction_id',id=q[key];
+ const existing=await get(`${table}?${key}=eq.${id}&select=review_status,submitted_at,amount`);
+ if(existing.length){const old=existing[0];if(old.review_status!=='rejected')return renewalTestJson({error:'Already submitted'},409);
+ if(Number(old.amount)!==Number(q.amount))return renewalTestJson({error:'Quote changed'},409);
+ const r=await renewalTestSupabase.request(`${table}?${key}=eq.${id}&review_status=eq.rejected&submitted_at=eq.${encodeURIComponent(old.submitted_at)}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({slip_data:slip,submitted_at:new Date().toISOString(),review_status:'pending',review_reason:null,reviewed_at:null})});
+ if(!r.ok)return renewalTestJson({error:'Save failed'},502);if(!(await r.json()).length)return renewalTestJson({error:'Reload required'},409);return renewalTestJson({success:true});}
+ if(q.source==='private'){
+ const r=await renewalTestSupabase.request('gym_private_slip_test',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({request_id:q.request_id,amount:q.amount,slip_data:slip})});
+ if(r.status===409)return renewalTestJson({error:'Already submitted'},409);
+ if(!r.ok)return renewalTestJson({error:'Save failed'},502);
+ return renewalTestJson({success:true});
+ }
+ const r=await renewalTestSupabase.request('gym_renewal_slip_test',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({transaction_id:q.transaction_id,quote_updated_at:q.updated_at,amount:q.amount,slip_data:slip})});
+ if(r.status===409)return renewalTestJson({error:'Already submitted'},409);
+ if(!r.ok)return renewalTestJson({error:'Save failed'},502);
+ return renewalTestJson({success:true});
+ }catch(e){return renewalTestJson({error:'Request failed'},500);}
+}};
+
+const MEMBERSHIP_PRICES = {
+  thai: {
+    drop_in: 500,
+    class_pass_4: 1500,
+    class_pass_8: 2000,
+    class_pass_12: 2500,
+    adult_monthly: 2900,
+    kids_monthly: 2900
+  },
+
+  foreigner: {
+    drop_in: 500,
+    class_pass_12: 3000,
+    adult_monthly: 3500,
+    kids_monthly: 3500
+  }
+};
+
 import { activeCoach } from "./lib/coach-auth.js";
 // Shared atomic check-in. Authentication is performed by the caller before this RPC.
 async function callAtomicCheckin(supabaseUrl, secretKey, params) {
@@ -89,6 +156,7 @@ export default {
 
     try {
       const body = await request.json();
+      if (body?.mode === "renewal_payment_test") return renewalPaymentTest.fetch(request, body);
       if (body && body.mode === "teacher_checkin") {
         return handleTeacherCheckin(request, body);
       }
@@ -598,6 +666,46 @@ if (mode === "payment_history") {
 // ส่งคำขอต่ออายุสมาชิก
 // =====================================
 
+if (mode === "renew_request_test") {
+  if (process.env.VERCEL_ENV !== "preview") return json({error:"Preview only"},403);
+  const plan = String(body.membershipPlan || "");
+  const note = body.note;
+  if (typeof note !== "string" || note.length > 1000) return json({error:"หมายเหตุไม่เกิน 1000 ตัวอักษร"},400);
+  const privatePlan = ["private_monthly","private_session"].includes(plan);
+  const mr = await renewalTestSupabase.request(`members?line_user_id=eq.${encodeURIComponent(lineUserId)}&select=id,display_name,nickname`);
+  if (!mr.ok) return json({error:"อ่านสมาชิกไม่สำเร็จ"},502);
+  const ms = await mr.json();
+  if (ms.length !== 1) return json({error:"ไม่พบสมาชิกหรือบัญชีซ้ำ"},404);
+  let amount = null;
+  if (!privatePlan) {
+    const rr = await renewalTestSupabase.request(`member_registration?line_user_id=eq.${encodeURIComponent(lineUserId)}&registration_status=eq.approved&select=nationality&order=created_at.desc&limit=1`);
+    if (!rr.ok) return json({error:"อ่านราคาไม่สำเร็จ"},502);
+    const rows = await rr.json();
+    const prices = MEMBERSHIP_PRICES[rows[0]?.nationality];
+    if (!prices || !Object.prototype.hasOwnProperty.call(prices,plan)) return json({error:"แพ็กเกจไม่ถูกต้อง"},400);
+    amount = prices[plan];
+    const method=body.paymentMethod, slip=body.slip_data;
+    if(!['cash','transfer'].includes(method)|| (method==='transfer'&&!slip))return json({error:'กรุณาเลือกวิธีชำระเงินและแนบสลิปเมื่อโอน'},400);
+    if(slip!=null && (typeof slip!=='string'||slip.length>1400000||!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(slip)))return json({error:'JPEG/PNG ไม่เกิน 1 MB'},400);
+    const saved=await renewalTestSupabase.request('rpc/gym_submit_regular_renewal_test',{method:'POST',body:JSON.stringify({p_member_id:ms[0].id,p_name:ms[0].display_name||ms[0].nickname||'สมาชิก',p_plan:plan,p_note:note,p_amount:amount,p_method:method,p_slip:slip||null})});
+    if(saved.status===409)return json({error:'มีคำขอทดสอบแพ็กเกจนี้แล้ว'},409);
+    if(!saved.ok)return json({error:'บันทึกการชำระเงินทดสอบไม่สำเร็จ'},502);
+    return json({success:true});
+  }
+  const r = await renewalTestSupabase.request("gym_renewal_request_test",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({member_id:ms[0].id,member_name:ms[0].display_name || ms[0].nickname || "สมาชิก",membership_plan:plan,note,amount})});
+  if (r.status === 409) return json({error:"มีคำขอทดสอบแพ็กเกจนี้แล้ว"},409);
+  if (!r.ok) {console.error("renew_request_test",r.status,await r.text());return json({error:"บันทึกคำขอทดสอบไม่สำเร็จ"},502);}
+  return json({success:true});
+}
+if (mode === "renew_prices") {
+  const r = await fetch(`${supabaseUrl}/rest/v1/member_registration?line_user_id=eq.${encodeURIComponent(lineUserId)}&registration_status=eq.approved&select=nationality&order=created_at.desc&limit=1`, {headers: commonHeaders});
+  if (!r.ok) return json({error:"โหลดราคาไม่สำเร็จ"},502);
+  const rows = await r.json();
+  const nationality = rows[0]?.nationality;
+  if (!Object.prototype.hasOwnProperty.call(MEMBERSHIP_PRICES,nationality)) return json({error:"ไม่พบข้อมูลสัญชาติ กรุณาติดต่อยิม"},400);
+  return json({success:true,prices:MEMBERSHIP_PRICES[nationality]});
+}
+
 if (mode === "renew") {
   const membershipPlan =
     String(body.membershipPlan || "").trim();
@@ -728,23 +836,7 @@ if (
   );
 }
 
-const MEMBERSHIP_PRICES = {
-  thai: {
-    drop_in: 500,
-    class_pass_4: 1500,
-    class_pass_8: 2000,
-    class_pass_12: 2500,
-    adult_monthly: 2900,
-    kids_monthly: 2900
-  },
 
-  foreigner: {
-    drop_in: 500,
-    class_pass_12: 3000,
-    adult_monthly: 3500,
-    kids_monthly: 3500
-  }
-};
 
 const nationalityPrices =
   MEMBERSHIP_PRICES[nationality];

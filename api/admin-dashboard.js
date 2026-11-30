@@ -495,6 +495,142 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "renewal-line-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview" || request.method !== "POST") return json({error:"Owner preview only"},403);
+        const b=await request.json(), id=String(b.id||"");
+        if(!/^\d{1,18}$/.test(id)||!['private','regular'].includes(b.source)||!['quote','review'].includes(b.event))return json({error:'Invalid request'},400);
+        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error('Lookup failed');return (await r.json())[0];};
+        const priv=b.source==='private', key=priv?'request_id':'transaction_id';
+        const req=await get((priv?'gym_renewal_request_test':'membership_transactions')+'?id=eq.'+id+'&select=member_id,membership_plan');
+        const allowed=process.env.GAMBIT_TEST_LINE_USER_ID;
+        if(!req||String(req.member_id)!=='18'||!/^U[a-f0-9]{32}$/i.test(allowed||''))return json({error:'อนุญาตเฉพาะ Cholmark และต้องตั้งค่า GAMBIT_TEST_LINE_USER_ID'},403);
+        const member=await get('members?id=eq.18&select=line_user_id');
+        if(member?.line_user_id!==allowed)return json({error:'บัญชีทดสอบไม่ตรงกัน'},403);
+        const q=await get((priv?'gym_private_request_quote_test':'gym_renewal_quote_test')+'?'+key+'=eq.'+id+'&select=*');
+        if(!q||(priv&&!q.notified_at))return json({error:'ยังไม่เปิดยอด'},409);
+        let eventKey='quote:'+String(priv?q.created_at:q.updated_at), heading='แจ้งยอดชำระ (ทดสอบ)', reason='',approved=false;
+        if(b.event==='review'){
+          const slip=await get((priv?'gym_private_slip_test':'gym_renewal_slip_test')+'?'+key+'=eq.'+id+'&select=review_status,review_reason,reviewed_at');
+          if(!slip||!['approved','rejected'].includes(slip.review_status)||!slip.reviewed_at)return json({error:'ยังไม่ได้ตรวจสอบ'},409);
+          approved=slip.review_status==='approved';eventKey='review:'+slip.reviewed_at; heading=slip.review_status==='approved'?'อนุมัติการชำระเงิน (ทดสอบ)':'กรุณาแนบหลักฐานใหม่ (ทดสอบ)';reason=slip.review_reason||'';
+        } else if(!['cash','transfer'].includes(q.payment_method))return json({error:'ยังไม่ได้กำหนดวิธีชำระเงิน'},409);
+        if(b.resend_id!==undefined){
+          if(b.event!=='quote'||typeof b.resend_id!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.resend_id))return json({error:'Invalid resend'},400);
+          const slip=await get((priv?'gym_private_slip_test':'gym_renewal_slip_test')+'?'+key+'=eq.'+id+'&select=review_status');
+          if(slip)return json({error:'มีหลักฐานแล้ว กรุณาโหลดรายการใหม่'},409);
+          eventKey+=':resend:'+b.resend_id;
+        }
+        const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)return json({error:'LINE token missing'},503);
+        const {createHash}=await import('node:crypto');const h=createHash('sha256').update(b.source+':'+id+':'+eventKey).digest('hex');const retry=h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);
+        const plan=({private_session:'Private รายครั้ง',private_monthly:'Private รายเดือน',session:'รายครั้ง',monthly:'รายเดือน',class_pass_4:'Class Pass 4 ครั้ง',class_pass_8:'Class Pass 8 ครั้ง',class_pass_12:'Class Pass 12 ครั้ง',adult_monthly:'Adult Monthly',kids_monthly:'Kids Monthly',drop_in:'Drop In'})[priv?req.membership_plan:q.package_type]||'แพ็กเกจสมาชิก';
+        let message={type:'template',altText:heading,template:{type:'buttons',text:(heading+'\n'+plan+' · '+Number(q.amount).toLocaleString('th-TH')+' บาท\n'+(q.payment_method==='cash'?'เงินสด':q.payment_method==='transfer'?'เงินโอน':'ไม่ระบุวิธี')+'\n'+q.start_date+' – '+q.expiry_date+(reason?'\n'+reason:'')).slice(0,160),actions:[{type:'uri',label:'ดูยอด / แนบหลักฐาน',uri:'https://liff.line.me/2010879060-7cTqfuRJ'}]}};
+        if(approved){const t=(text,extra={})=>({type:'text',text:String(text),wrap:true,...extra});message={type:'flex',altText:'อนุมัติการชำระเงิน (ทดสอบ)',contents:{type:'bubble',header:{type:'box',layout:'vertical',backgroundColor:'#111111',contents:[t('GAMBIT JIUJITSU',{color:'#FFFFFF',weight:'bold'}),t('✓ อนุมัติการชำระเงิน',{color:'#FFFFFF',size:'lg',weight:'bold'}),t('ทดสอบ — ยังไม่เปิดสิทธิ์จริง',{color:'#DDDDDD',size:'xs'})]},body:{type:'box',layout:'vertical',spacing:'md',contents:[t('Cholmark · GJ-0018',{weight:'bold',size:'xl'}),t(plan),t('จำนวนสิทธิ์: '+(q.total_sessions??(req.membership_plan==='drop_in'?1:req.membership_plan?.startsWith('class_pass_')?req.membership_plan.split('_')[2]:'ไม่จำกัด'))),t('ยอดชำระ: '+Number(q.amount).toLocaleString('th-TH')+' บาท'),t('วิธีชำระ: '+(q.payment_method==='cash'?'เงินสด':'เงินโอน')),t('เริ่ม: '+(q.start_date||'รอกำหนดวัน')),t('หมดอายุ: '+(q.expiry_date||'รอกำหนดวัน'))]},footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#111111',action:{type:'uri',label:'ดูบัตรสมาชิก (ทดสอบ)',uri:'https://liff.line.me/2010879060-MtUHKxVP'}}]}}};}
+        const result=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Line-Retry-Key':retry},body:JSON.stringify({to:allowed,messages:[message]})});
+        if(!result.ok&&!(result.status===409&&result.headers.get('x-line-accepted-request-id')))return json({error:'LINE ส่งไม่สำเร็จ ('+result.status+')'},502);
+        return json({success:true,duplicate:result.status===409});
+      }
+      if (requestUrl.searchParams.get("mode") === "payment-review-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
+        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error("Lookup failed");return r.json();};
+        if(request.method==="GET" && !requestUrl.searchParams.has("id")) {
+          const rows=[];
+          for(const [source,table,key,qt] of [["private","gym_private_slip_test","request_id","gym_private_request_quote_test"],["regular","gym_renewal_slip_test","transaction_id","gym_renewal_quote_test"]]) {
+            const slips=await get(`${table}?select=${key},amount,submitted_at,review_status,review_reason&order=submitted_at.desc&limit=100`);
+            for(const slip of slips){const id=String(slip[key]);if(!/^\d+$/.test(id))continue;
+              const [q]=await get(`${qt}?${key}=eq.${id}&select=*`);
+              const [r]=await get(source==="private"?`gym_renewal_request_test?id=eq.${id}&select=member_name,membership_plan`:`membership_transactions?id=eq.${id}&select=membership_plan,members(display_name,nickname)`);
+              rows.push({...slip,id,source,quote:q||null,name:r?.member_name||r?.members?.display_name||r?.members?.nickname||"สมาชิก",plan:r?.membership_plan||q?.package_type});
+            }
+          }return json({rows});
+        }
+        const b=request.method==="POST"?await request.json():Object.fromEntries(requestUrl.searchParams);
+        const id=String(b.id||"");if(!/^\d{1,18}$/.test(id)||!['private','regular'].includes(b.source))return json({error:"Invalid ID"},400);
+        const table=b.source==='private'?'gym_private_slip_test':'gym_renewal_slip_test',key=b.source==='private'?'request_id':'transaction_id';
+        if(request.method==='GET'){const [r]=await get(`${table}?${key}=eq.${id}&select=slip_data`);return r?json(r):json({error:'Not found'},404);}
+        const reason=String(b.reason||'').trim();if(!['approved','rejected'].includes(b.status)||reason.length>1000||(b.status==='rejected'&&!reason))return json({error:'Invalid review'},400);
+        const r=await supabase.request(`${table}?${key}=eq.${id}&review_status=eq.pending&submitted_at=eq.${encodeURIComponent(String(b.submitted_at||''))}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({review_status:b.status,review_reason:reason||null,reviewed_at:new Date().toISOString()})});
+        if(!r.ok)return json({error:'Review failed'},502);if(!(await r.json()).length)return json({error:'รายการเปลี่ยนแล้ว กรุณาโหลดใหม่'},409);return json({success:true});
+      }
+      if (requestUrl.searchParams.get("mode") === "private-notify-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
+        if(request.method!=="POST")return json({error:"POST only"},405);
+        const b=await request.json(), id=String(b.id||"");
+        if(!/^[1-9]\d{0,15}$/.test(id))return json({error:"Invalid ID"},400);
+        const qr=await supabase.request(`gym_private_request_quote_test?request_id=eq.${id}&select=*`);
+        if(!qr.ok)return json({error:"Lookup failed"},502);
+        const [q]=await qr.json(); if(!q)return json({error:"Quote not found"},404);
+        if(q.notified_at)return json({error:"แจ้งยอดแล้ว"},409);
+        const r=await supabase.request(`gym_private_request_quote_test?request_id=eq.${id}&notified_at=is.null`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({notified_at:new Date().toISOString()})});
+        if(!r.ok)return json({error:"บันทึกไม่สำเร็จ"},502);
+        if(!(await r.json()).length)return json({error:"แจ้งยอดแล้ว"},409);
+        return json({success:true});
+      }
+      if (requestUrl.searchParams.get("mode") === "private-request-quote-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({success:false,error:"Owner preview only"},403);
+        if (request.method !== "POST") return json({success:false,error:"POST only"},405);
+        const b=await request.json(), id=String(b.id||"");
+        if (!/^[1-9]\d{0,15}$/.test(id)) return json({success:false,error:"Invalid ID"},400);
+        const r=await supabase.request(`gym_renewal_request_test?id=eq.${id}&select=*&limit=1`);
+        if(!r.ok) return json({success:false,error:"Lookup failed"},502);
+        const [q]=await r.json();
+        if(!q || !["private_monthly","private_session"].includes(q.membership_plan)) return json({success:false,error:"ไม่พบคำขอ Private"},404);
+        const session=q.membership_plan==="private_session", count=session?Number(b.count):null, price=Number(b.price), a=b.start_date,z=b.expiry_date,terms=String(b.terms||"");
+        const cents=Math.round(price*100), total=cents*(session?count:1);
+        const validDate=d=>typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+"T00:00:00Z"))&&new Date(d+"T00:00:00Z").toISOString().slice(0,10)===d;
+        if(!Number.isSafeInteger(cents)||cents<=0||Math.abs(price*100-cents)>1e-6||(session&&(!Number.isSafeInteger(count)||count<1||count>10000))||!Number.isSafeInteger(total)||total>=1e12||!validDate(a)||!validDate(z)||a<getBangkokDateString()||z<a||terms.length>1000) return json({success:false,error:"ตรวจสอบราคา จำนวนครั้ง และวันที่"},400);
+        const [mr,pr]=await Promise.all([supabase.request(`members?id=eq.${q.member_id}&select=membership_expiry_date&limit=1`),supabase.request(`gym_membership_packages?member_id=eq.${q.member_id}&select=start_date,expiry_date`)]);
+        if(!mr.ok||!pr.ok)return json({success:false,error:"ตรวจสอบแพ็กเกจเดิมไม่สำเร็จ"},502);
+        const [m]=await mr.json(), packages=await pr.json();
+        if(!m||(m.membership_expiry_date&&a<=m.membership_expiry_date)||packages.some(p=>a<=p.expiry_date&&z>=p.start_date))return json({success:false,error:"วันที่ซ้อนกับแพ็กเกจเดิม"},409);
+        if(!["cash","transfer"].includes(b.payment_method))return json({error:"เลือกวิธีชำระเงิน"},400);
+        const quote={payment_method:b.payment_method,request_id:id,unit_price:cents/100,total_sessions:count,amount:total/100,start_date:a,expiry_date:z,terms};
+        const save=await supabase.request("gym_private_request_quote_test",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(quote)});
+        if(!save.ok)return json({success:false,error:save.status===409?"บันทึกราคาแล้ว":"บันทึกราคาไม่สำเร็จ"},save.status===409?409:502);
+        return json({success:true,quote});
+      }
+      if (requestUrl.searchParams.get("mode") === "package-quote-test") {
+        if (!isOwner) return json({success:false,error:"Owner only"},403);
+        if (request.method !== "POST") return json({success:false,error:"POST only"},405);
+        if (process.env.VERCEL_ENV !== "preview") return json({success:false,error:"Preview only"},403);
+        const b = await request.json();
+        const id = String(b.transaction_id || ""), type = b.package_type;
+        const amount = Number(b.amount), a = b.start_date, z = b.expiry_date;
+        const terms = typeof b.terms === "string" ? b.terms : "";
+        const session = ["session","private_session"].includes(type);
+        const count = session ? Number(b.total_sessions) : null;
+        const dateOK = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d+"T00:00:00Z")) && new Date(d+"T00:00:00Z").toISOString().slice(0,10)===d;
+        if (!/^[1-9]\d{0,17}$/.test(id) || !["monthly","session","private_monthly","private_session"].includes(type) || !Number.isFinite(amount) || amount<=0 || amount>=1e10 || Math.abs(amount*100-Math.round(amount*100))>1e-6 || !dateOK(a) || !dateOK(z) || a<getBangkokDateString() || z<a || terms.length>1000 || (session && (!Number.isSafeInteger(count)||count<1||count>2147483647))) return json({success:false,error:"ข้อมูลแพ็กเกจไม่ถูกต้อง"},400);
+        const tr=await supabase.request(`membership_transactions?id=eq.${id}&transaction_type=eq.renewal&payment_status=eq.pending&select=member_id&limit=1`);
+        if(!tr.ok)return json({success:false,error:"Transaction lookup failed"},502);
+        const [t]=await tr.json(); if(!t?.member_id)return json({success:false,error:"ไม่พบคำขอที่รอดำเนินการ"},404);
+        const [mr,pr]=await Promise.all([supabase.request(`members?id=eq.${t.member_id}&select=membership_expiry_date&limit=1`),supabase.request(`gym_membership_packages?member_id=eq.${t.member_id}&select=start_date,expiry_date,transaction_id`)]);
+        if(!mr.ok||!pr.ok)return json({success:false,error:"Package lookup failed"},502);
+        const [m]=await mr.json();const packages=await pr.json();
+        if(!m||(m.membership_expiry_date&&a<=m.membership_expiry_date)||packages.some(p=>String(p.transaction_id)===id||(a<=p.expiry_date&&z>=p.start_date)))return json({success:false,error:"วันที่ซ้อนหรือรายการซ้ำ"},409);
+        if(!["cash","transfer"].includes(b.payment_method))return json({error:"เลือกวิธีชำระเงิน"},400);
+        const quote={payment_method:b.payment_method,transaction_id:id,package_type:type,amount,start_date:a,expiry_date:z,total_sessions:count,terms,updated_at:new Date().toISOString()};
+        const r=await supabase.request("gym_renewal_quote_test?on_conflict=transaction_id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(quote)});
+        if(!r.ok)return json({success:false,error:"บันทึกร่างทดสอบไม่สำเร็จ"},502);
+        return json({success:true,quote});
+      }
+      if (requestUrl.searchParams.get("mode") === "package-preview") {
+        if (!isOwner) return json({success:false,error:"Owner only"},403);
+        if (request.method !== "GET") return json({success:false,error:"Read only"},405);
+        const id = requestUrl.searchParams.get("transaction_id") || "";
+        if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:"Invalid transaction ID"},400);
+        const tr = await supabase.request(`membership_transactions?id=eq.${id}&transaction_type=eq.renewal&payment_status=eq.pending&select=id,member_id,amount,payment_status,approved_at,membership_plan,membership_start_date,membership_expiry_date&limit=1`);
+        if (!tr.ok) return json({success:false,error:"Transaction lookup failed"},502);
+        const [t] = await tr.json();
+        if (!t || !t.member_id) return json({success:false,error:"ไม่พบรายการที่เชื่อมกับสมาชิก"},404);
+        const [mr,pr] = await Promise.all([
+          supabase.request(`members?id=eq.${t.member_id}&select=id,full_name,nickname,membership_expiry_date&limit=1`),
+          supabase.request(`gym_package_status?member_id=eq.${t.member_id}&select=id,transaction_id,package_type,start_date,expiry_date,remaining_sessions,package_status&order=start_date.asc`)
+        ]);
+        if (!mr.ok || !pr.ok) return json({success:false,error:"Package lookup failed"},502);
+        const [member] = await mr.json();
+        if (!member) return json({success:false,error:"Member not found"},404);
+        return json({success:true,transaction:t,member,packages:await pr.json()});
+      }
       if (request.method === "POST" && requestUrl.searchParams.get("mode") === "coach-access") {
         return await handleCoachAccess(request, json, isOwner);
       }
@@ -1082,6 +1218,19 @@ const registrationsWithSlips =
         };
       });
 let pendingRenewals = [];
+let renewalTestRequests = [];
+let renewalTestError = false;
+if (isOwner && process.env.VERCEL_ENV === "preview") {
+  try {
+    const r = await supabase.request("gym_renewal_request_test?select=*&order=created_at.desc&limit=100");
+    if (!r.ok) throw Error("test requests unavailable");
+    renewalTestRequests = await r.json();
+    const qr=await supabase.request("gym_private_request_quote_test?select=*");
+    if(!qr.ok) throw Error("test quotes unavailable");
+    const quotes=await qr.json();
+    renewalTestRequests=renewalTestRequests.map(r=>({...r,private_quote:quotes.find(q=>String(q.request_id)===String(r.id))||null}));
+  } catch(e) { renewalTestError = true; }
+}
 
 if (isOwner) {
   const renewalResponse = await supabase.request(
@@ -1399,6 +1548,8 @@ return json({
   pendingRenewals.length,
 
 pendingRenewals,
+renewalTestRequests,
+renewalTestError,
 
 finance,
 
