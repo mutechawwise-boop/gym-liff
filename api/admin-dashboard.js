@@ -495,6 +495,20 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get("mode") === "private-notify-test") {
+        if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({error:"Owner preview only"},403);
+        if(request.method!=="POST")return json({error:"POST only"},405);
+        const b=await request.json(), id=String(b.id||"");
+        if(!/^[1-9]\d{0,15}$/.test(id))return json({error:"Invalid ID"},400);
+        const qr=await supabase.request(`gym_private_request_quote_test?request_id=eq.${id}&select=*`);
+        if(!qr.ok)return json({error:"Lookup failed"},502);
+        const [q]=await qr.json(); if(!q)return json({error:"Quote not found"},404);
+        if(q.notified_at)return json({error:"แจ้งยอดแล้ว"},409);
+        const r=await supabase.request(`gym_private_request_quote_test?request_id=eq.${id}&notified_at=is.null`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({notified_at:new Date().toISOString()})});
+        if(!r.ok)return json({error:"บันทึกไม่สำเร็จ"},502);
+        if(!(await r.json()).length)return json({error:"แจ้งยอดแล้ว"},409);
+        return json({success:true});
+      }
       if (requestUrl.searchParams.get("mode") === "private-request-quote-test") {
         if (!isOwner || process.env.VERCEL_ENV !== "preview") return json({success:false,error:"Owner preview only"},403);
         if (request.method !== "POST") return json({success:false,error:"POST only"},405);
