@@ -1809,7 +1809,7 @@ const isClassPass =
   plan.startsWith("class_pass_");
 
 const isDropIn =
-  plan === "drop_in";
+  plan === "drop_in" || plan === "private_session";
 
 const isSessionBased =
   isClassPass || isDropIn;
@@ -2073,7 +2073,7 @@ const isClassPass =
   checkedPlan.startsWith("class_pass_");
 
 const isDropIn =
-  checkedPlan === "drop_in";
+  checkedPlan === "drop_in" || checkedPlan === "private_session";
 
 const isSessionBased =
   isClassPass || isDropIn;
