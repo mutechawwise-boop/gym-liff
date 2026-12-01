@@ -1239,7 +1239,7 @@
 <p id="renewPriceSummary" role="status" style="font-weight:700;color:#991b1b"></p>
 <label for="renewNote">หมายเหตุเพิ่มเติม (ไม่บังคับ)</label>
 <textarea id="renewNote" maxlength="1000" rows="3" style="width:100%;box-sizing:border-box" placeholder="ระบุรายละเอียดเพิ่มเติม"></textarea>
-<p id="renewPreviewHint" style="font-size:13px;color:#666">ทดสอบส่งคำขอแยกจากระบบจริง — ไม่ต้องโอนเงินหรือใช้สลิปจริง</p>
+<p id="renewPreviewHint" style="font-size:13px;color:#666">Private: ส่งคำขอก่อน ยังไม่ต้องชำระเงิน</p>
 <div id="renewPaymentFields" style="display:none">
 
   <label for="renewPaymentMethod">
@@ -2516,6 +2516,14 @@ submitRenewButton.addEventListener(
       const membershipPlan =
         renewPlan.value;
 
+      if (["private_monthly","private_session"].includes(membershipPlan)) {
+        submitRenewButton.disabled=true;
+        const r=await fetch('/api/checkin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'private_request',idToken:liff.getIDToken(),membershipPlan,note:renewNote.value.trim()})});
+        const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||'ส่งคำขอไม่สำเร็จ');
+        document.getElementById('renewSuccessPlan').textContent=renewPlan.options[renewPlan.selectedIndex].textContent.trim();
+        renewSuccess.querySelector('.renew-summary + p').textContent='ส่งคำขอแล้ว รอเจ้าหน้าที่ติดต่อเพื่อแจ้งราคา';
+        renewFormContent.hidden=true;renewSuccess.hidden=false;return;
+      }
       if (location.hostname !== "gym-liff.vercel.app") {
         const privatePlan = ["private_monthly", "private_session"].includes(membershipPlan);
         if (!privatePlan && (!renewPrices || !Object.prototype.hasOwnProperty.call(renewPrices,membershipPlan))) throw Error("กรุณาเลือกแพ็กเกจที่มีราคา");
