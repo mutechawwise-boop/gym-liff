@@ -1029,6 +1029,7 @@ if (paymentMethod === "transfer") {
   member_id: member.id,
   line_user_id: lineUserId,
   transaction_type: "renewal",
+  note: String(body.note || "").slice(0,1000),
   membership_plan: membershipPlan,
   amount: paymentAmount,
   payment_method: paymentMethod,
