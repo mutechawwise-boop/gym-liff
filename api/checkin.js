@@ -1458,7 +1458,7 @@ if (!classAccess.length) {
       }
 
       const membershipPlan = String(currentMember.membership_plan || "");
-      const isSessionBased = membershipPlan.startsWith("class_pass_") || membershipPlan === "drop_in";
+      const isSessionBased = membershipPlan.startsWith("class_pass_") || membershipPlan === "drop_in" || membershipPlan === "private_session";
       return json({
         success: true,
         alreadyCheckedIn: result.alreadyCheckedIn,
