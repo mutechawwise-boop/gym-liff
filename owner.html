@@ -440,7 +440,7 @@
 /* Owner report workspace */
 .report-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}.report-controls label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}.report-controls input,.report-controls button{padding:9px 12px;border:1px solid #d6d9de;border-radius:9px;font:inherit;background:white;cursor:pointer}.report-tabs{display:flex;gap:7px;flex-wrap:wrap;border-bottom:1px solid #ddd;padding-bottom:10px;margin:16px 0}.report-tab{border:1px solid #ddd;border-radius:9px;padding:10px 13px;background:#f6f7f8;color:#111;font:inherit;font-weight:700;cursor:pointer}.report-tab[aria-selected="true"]{background:#111;color:white}.report-panel[hidden]{display:none!important}.report-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}.report-stats article{border:1px solid #e5e7eb;border-radius:11px;padding:13px;background:#fafafa}.report-stats span{font-size:12px;color:#555;display:block}.report-stats strong{font-size:22px;display:block;margin-top:8px;overflow-wrap:anywhere}
 </style>
-<style>#paymentReviewTest,#renewalTestRequests{background:#f6f7f9;padding:18px;border-radius:16px;margin:16px 0;color:#202124}#paymentReviewTest article,#renewalTestRequests article{background:white;border:1px solid #e1e4e8;border-radius:12px;padding:16px;box-shadow:0 2px 6px #00000008}#paymentReviewTest article[hidden]{display:none!important}#paymentReviewTest button,#renewalTestRequests button{background:#991b1b;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}#renewalTestRequests input,#renewalTestRequests select,#renewalTestRequests textarea,#paymentReviewTest input,#paymentReviewTest select{border:1px solid #ccd0d5;border-radius:8px;padding:10px;background:white;color:#222;max-width:100%}#renewalTestRequests label{display:grid;gap:5px}.review-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}</style><style>#membershipRenewals{background:#f5f6f8;color:#202124}#membershipRenewals [hidden]{display:none!important}#membershipRenewals .renew-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}#membershipRenewals button,#membershipRenewals .renew-slip{background:#991b1b;color:white;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}#membershipRenewals button:disabled{opacity:.5}#membershipRenewals .renew-tabs button[aria-selected=false]{background:#fff;color:#333;border:1px solid #ddd}#membershipRenewals article{background:white!important;border:1px solid #dfe2e7!important;border-radius:12px!important;padding:16px!important;margin:8px 0!important;box-shadow:none!important;min-height:0!important}#membershipRenewals article p{margin:6px 0!important;line-height:1.5}#membershipRenewals article strong{font-size:16px}#membershipRenewals input,#membershipRenewals select,#membershipRenewals textarea{background:white;color:#222;border:1px solid #cbd0d8;border-radius:8px;padding:8px;max-width:100%}#membershipRenewals h3{margin:8px 0 12px}#membershipRenewals #renewalTestRequests,#membershipRenewals #paymentReviewTest{margin:8px 0;padding:12px;background:transparent}#membershipRenewals .renew-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}#membershipRenewals .renew-summary div{background:white;border:1px solid #ddd;border-radius:10px;padding:12px}#membershipRenewals .renew-summary strong{display:block;font-size:22px}#membershipRenewals .renew-status{font-weight:700}#membershipRenewals dialog{border:0;border-radius:12px;max-width:90vw;padding:16px}#membershipRenewals dialog::backdrop{background:#0008}</style><style>#renewalTestRequests,#paymentReviewTest{background:white;padding:0}#renewalTestRequests article.registration-pending-card,#membershipRenewalList article.registration-pending-card,#paymentReviewTest article.registration-pending-card{padding:14px;margin:8px 0;border:1px solid #e5e7eb;box-shadow:none} .registration-pending-card details{margin-top:10px} .registration-pending-card details summary{cursor:pointer} .renew-tabs button[aria-selected="true"]{background:#111;color:white} #renewPanel article[hidden],#reviewPanel article[hidden]{display:none!important}</style><style>#membershipRenewals .renew-tabs button[aria-selected="true"]{background:#111!important;color:white!important}#membershipRenewals article.registration-pending-card{border:1px solid #ddd!important;padding:12px 16px!important;margin:8px 0!important;background:white!important}#membershipRenewals article h3{font-size:17px!important;margin:0 0 6px!important}#membershipRenewals article .registration-pending-meta{margin:6px 0!important;color:#555!important}#membershipRenewals article details{margin:6px 0!important}#membershipRenewals article details summary{display:inline-block!important;width:auto!important;border:1px solid #ccc!important;padding:7px 12px!important}#membershipRenewals input,#membershipRenewals select{border:1px solid #ccc!important;background:white!important}#membershipRenewals .renew-summary div{border:1px solid #ddd!important;border-radius:10px!important;padding:12px!important}</style></head>
+<style>#paymentReviewTest,#renewalTestRequests{background:#f6f7f9;padding:18px;border-radius:16px;margin:16px 0;color:#202124}#paymentReviewTest article,#renewalTestRequests article{background:white;border:1px solid #e1e4e8;border-radius:12px;padding:16px;box-shadow:0 2px 6px #00000008}#paymentReviewTest article[hidden]{display:none!important}#paymentReviewTest button,#renewalTestRequests button{background:#991b1b;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}#renewalTestRequests input,#renewalTestRequests select,#renewalTestRequests textarea,#paymentReviewTest input,#paymentReviewTest select{border:1px solid #ccd0d5;border-radius:8px;padding:10px;background:white;color:#222;max-width:100%}#renewalTestRequests label{display:grid;gap:5px}.review-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}</style><style>#membershipRenewals{background:#f5f6f8;color:#202124}#membershipRenewals [hidden]{display:none!important}#membershipRenewals .renew-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}#membershipRenewals button,#membershipRenewals .renew-slip{background:#991b1b;color:white;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}#membershipRenewals button:disabled{opacity:.5}#membershipRenewals .renew-tabs button[aria-selected=false]{background:#fff;color:#333;border:1px solid #ddd}#membershipRenewals article{background:white!important;border:1px solid #dfe2e7!important;border-radius:12px!important;padding:16px!important;margin:8px 0!important;box-shadow:none!important;min-height:0!important}#membershipRenewals article p{margin:6px 0!important;line-height:1.5}#membershipRenewals article strong{font-size:16px}#membershipRenewals input,#membershipRenewals select,#membershipRenewals textarea{background:white;color:#222;border:1px solid #cbd0d8;border-radius:8px;padding:8px;max-width:100%}#membershipRenewals h3{margin:8px 0 12px}#membershipRenewals #renewalTestRequests,#membershipRenewals #paymentReviewTest{margin:8px 0;padding:12px;background:transparent}#membershipRenewals .renew-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}#membershipRenewals .renew-summary div{background:white;border:1px solid #ddd;border-radius:10px;padding:12px}#membershipRenewals .renew-summary strong{display:block;font-size:22px}#membershipRenewals .renew-status{font-weight:700}#membershipRenewals dialog{border:0;border-radius:12px;max-width:90vw;padding:16px}#membershipRenewals dialog::backdrop{background:#0008}</style><style>#renewalTestRequests,#paymentReviewTest{background:white;padding:0}#renewalTestRequests article.registration-pending-card,#membershipRenewalList article.registration-pending-card,#paymentReviewTest article.registration-pending-card{padding:14px;margin:8px 0;border:1px solid #e5e7eb;box-shadow:none} .registration-pending-card details{margin-top:10px} .registration-pending-card details summary{cursor:pointer} .renew-tabs button[aria-selected="true"]{background:#111;color:white} #renewPanel article[hidden],#reviewPanel article[hidden]{display:none!important}</style><style>#membershipRenewals .renew-tabs button[aria-selected="true"]{background:#111!important;color:white!important}#membershipRenewals article.registration-pending-card{border:1px solid #ddd!important;padding:12px 16px!important;margin:8px 0!important;background:white!important}#membershipRenewals article h3{font-size:17px!important;margin:0 0 6px!important}#membershipRenewals article .registration-pending-meta{margin:6px 0!important;color:#555!important}#membershipRenewals article details{margin:6px 0!important}#membershipRenewals article details summary{display:inline-block!important;width:auto!important;border:1px solid #ccc!important;padding:7px 12px!important}#membershipRenewals input,#membershipRenewals select{border:1px solid #ccc!important;background:white!important}#membershipRenewals .renew-summary div{border:1px solid #ddd!important;border-radius:10px!important;padding:12px!important}</style><style>#membershipRenewals [hidden]{display:none!important}#membershipRenewals .renew-tabs{display:flex;gap:8px;margin:16px 0}#membershipRenewals .renew-tabs button{background:white;color:#222;border:1px solid #ddd;border-radius:10px;padding:12px}#membershipRenewals .renew-tabs button[aria-selected=true]{background:#222;color:white}#renewSearch{width:100%;padding:12px;border:1px solid #ddd;border-radius:9px;margin-bottom:16px}#privateLiveList,#membershipRenewalList{display:grid;gap:12px;margin-top:12px}.live-review-summary{display:flex;justify-content:space-between;padding:16px;border:1px solid #ddd;border-radius:12px}.live-review-detail{margin-top:12px}.live-review-detail summary{cursor:pointer;padding:8px 12px;border:1px solid #ddd;border-radius:8px;width:fit-content}.live-review-detail[open] summary{margin-bottom:12px}</style></head>
 
 <body>
   <main class="owner-container">
@@ -959,7 +959,7 @@
     </span>
   </div>
 
-  <div hidden class="renew-tabs" role="group" aria-label="หน้าต่ออายุ"><button type="button" id="renewTab" aria-selected="true">คำขอต่ออายุ</button><button type="button" id="reviewTab" aria-selected="false">ตรวจสอบการชำระเงิน (ทดสอบ)</button></div><div id="renewPanel"><input id="renewSearch" type="search" placeholder="ค้นหาสมาชิก / แพ็กเกจ" aria-label="ค้นหาคำขอ">
+  <div class="renew-tabs" role="group" aria-label="หน้าต่ออายุ"><button type="button" id="renewTab" aria-selected="true">คำขอต่ออายุ</button><button type="button" id="reviewTab" aria-selected="false">ตรวจสอบการชำระเงิน</button></div><input id="renewSearch" type="search" placeholder="ค้นหาสมาชิก / แพ็กเกจ" aria-label="ค้นหาคำขอ"><div id="renewPanel">
   <details hidden style="margin:16px 0;border:1px solid #ddd;border-radius:12px;padding:16px">
     <summary style="cursor:pointer;font-weight:700">กำหนดแพ็กเกจใหม่ / Private (บันทึกร่างทดสอบ)</summary>
     <p>เลือกคำขอต่ออายุจากรายการด้านล่างเพื่อทดลองกำหนดราคาและเงื่อนไข บันทึกแยกจากข้อมูลจริง และแสดงตัวอย่าง LINE</p>
@@ -972,13 +972,13 @@
       <div class="report-controls"><button type="submit">บันทึกร่างทดสอบ</button></div><p id="pkgResult" role="status"></p>
     </form>
   </details>
-  <section id="privateLiveRequests"><h3>คำขอ Private จริง</h3><button type="button" id="privateLiveRefresh">รีเฟรชคำขอ</button><div id="privateLiveList" role="status"></div></section><div id="renewalTestRequests" hidden></div>
-  <div
+  <section id="privateLiveRequests"><h3>คำขอ Private</h3><button type="button" id="privateLiveRefresh">รีเฟรชคำขอ</button><div id="privateLiveList" role="status"></div></section><div id="renewalTestRequests" hidden></div>
+  </div><div id="reviewPanel" hidden><div class="live-review-summary"><strong>รอตรวจสอบการชำระเงิน</strong><span id="liveReviewCount"></span></div><div
     id="membershipRenewalList"
     class="empty-state"
   >
     กำลังโหลดคำขอต่ออายุ...
-  </div></div><div id="reviewPanel" hidden></div><dialog id="renewSlipDialog"><button type="button" onclick="this.parentElement.close()">ปิด</button><img alt="หลักฐานทดสอบ" style="display:block;max-width:80vw;max-height:75vh;object-fit:contain"></dialog>
+  </div></div><dialog id="renewSlipDialog"><button type="button" onclick="this.parentElement.close()">ปิด</button><img alt="หลักฐานการชำระเงิน" style="display:block;max-width:80vw;max-height:75vh;object-fit:contain"></dialog>
 </section>
     <section id="payments" class="owner-card">
       <h2>💳 รายการรับเงินล่าสุด</h2>
@@ -1670,7 +1670,7 @@ const membershipRenewalList =
 
 const loadPrivateLive=async()=>{
  const box=document.getElementById('privateLiveList');box.textContent='กำลังโหลด...';
- try{const r=await fetch('/api/admin-dashboard?mode=private-requests',{headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error);box.replaceChildren();for(const row of d.rows){const card=document.createElement('article');const h=document.createElement('strong');h.textContent=row.member_name+' — '+(row.membership_plan==='private_monthly'?'Private รายเดือน':'Private รายครั้ง');const p=document.createElement('p');p.textContent='รอกำหนดราคา | '+new Date(row.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'});const note=document.createElement('p');note.textContent='หมายเหตุ: '+(row.note||'-');card.append(h,p,note);box.append(card);}if(!d.rows.length)box.textContent='ไม่มีคำขอ';}catch(e){box.textContent=e.message;}
+ try{const r=await fetch('/api/admin-dashboard?mode=private-requests',{headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error);box.replaceChildren();for(const row of d.rows){const card=document.createElement('article');card.className='registration-pending-card';const h=document.createElement('strong');h.textContent=row.member_name+' — '+(row.membership_plan==='private_monthly'?'Private รายเดือน':'Private รายครั้ง');const p=document.createElement('p');p.textContent='รอกำหนดราคา | '+new Date(row.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'});const note=document.createElement('p');note.textContent='หมายเหตุ: '+(row.note||'-');card.append(h,p,note);box.append(card);}if(!d.rows.length)box.textContent='ไม่มีคำขอ';}catch(e){box.textContent=e.message;}
 };document.getElementById('privateLiveRefresh').onclick=loadPrivateLive;loadPrivateLive();
 pendingRenewalCount.textContent =
   `${data.pendingRenewalCount ?? 0} รายการ`;
@@ -1704,30 +1704,32 @@ if (!data.pendingRenewals?.length) {
               : "-";
 
         return `
-  <article class="owner-stat">
+  <article class="registration-pending-card">
 
     <strong>
       ${escapeRegistration(memberName)}
     </strong>
 
-    <p>
-      แพ็กเกจ:
+    <div class="registration-pending-meta">
+      <span>แพ็กเกจ:
       ${escapeRegistration(({adult_monthly:"Adult Monthly",kids_monthly:"Kids Monthly",class_pass_4:"Class Pass 4 ครั้ง",class_pass_8:"Class Pass 8 ครั้ง",class_pass_12:"Class Pass 12 ครั้ง",drop_in:"Drop In 1 ครั้ง",private_session:"Private รายครั้ง",private_monthly:"Private รายเดือน"})[plan]||plan)}
-    </p>
+    </span>
 
-    <p>
+    <span>
       ยอดชำระ:
       ${
         renewal.amount != null
           ? `${Number(renewal.amount).toLocaleString("th-TH")} บาท`
           : "-"
       }
-    </p>
+    </span>
 
-    <p>
+    <span>
       วิธีชำระเงิน:
       ${paymentMethod}
-    </p>
+    </span></div>
+    <span class="reg-status reg-status-pending">รอตรวจสอบ</span>
+    <details class="live-review-detail"><summary>ตรวจสอบรายละเอียด</summary>
 
     ${
       renewal.slip_signed_url
@@ -1784,12 +1786,20 @@ if (!data.pendingRenewals?.length) {
     >
       อนุมัติ
     </button>
+    </details>
   </article>
         `;
       })
       .join("");
 }
-const renewSearch=document.getElementById('renewSearch');renewSearch.oninput=()=>{const q=renewSearch.value.toLowerCase().trim();for(const c of document.querySelectorAll('#renewPanel article'))c.hidden=!c.textContent.toLowerCase().includes(q);};
+const renewSearch=document.getElementById('renewSearch');
+const liveReviewCount=document.getElementById('liveReviewCount');
+liveReviewCount.textContent=`${data.pendingRenewals?.length || 0} รายการ`;
+const setLiveRenewTab=(review)=>{document.getElementById('renewPanel').hidden=review;document.getElementById('reviewPanel').hidden=!review;document.getElementById('renewTab').setAttribute('aria-selected',String(!review));document.getElementById('reviewTab').setAttribute('aria-selected',String(review));};
+document.getElementById('renewTab').onclick=()=>setLiveRenewTab(false);
+document.getElementById('reviewTab').onclick=()=>setLiveRenewTab(true);
+setLiveRenewTab(Boolean(data.pendingRenewals?.length));
+renewSearch.oninput=()=>{const q=renewSearch.value.toLowerCase().trim();for(const c of document.querySelectorAll('#renewPanel article,#reviewPanel article'))c.hidden=!c.textContent.toLowerCase().includes(q);};
 const classList =
   document.getElementById("todayClassList");
 
