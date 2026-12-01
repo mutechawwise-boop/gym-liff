@@ -88,6 +88,33 @@ async function callAtomicCheckin(supabaseUrl, secretKey, params) {
   return response.json();
 }
 
+// Notify only after a newly committed, session-based teacher check-in.
+async function notifyTeacherCheckin(supabaseUrl, secretKey, memberId, result) {
+  if (result.alreadyCheckedIn !== false || result.sessionBased !== true) return "skipped";
+  try {
+    const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+    if (!token) return "not_configured";
+    const response = await fetch(`${supabaseUrl}/rest/v1/members?id=eq.${memberId}&select=line_user_id`, {
+      headers: {apikey: secretKey, Authorization: `Bearer ${secretKey}`}, signal: AbortSignal.timeout(4000)
+    });
+    if (!response.ok) return "failed";
+    const rows = await response.json();
+    const recipient = rows.length === 1 ? rows[0].line_user_id : null;
+    if (!recipient) return "no_line";
+    const remaining = Number(result.remainingSessions);
+    if (!Number.isInteger(remaining) || remaining < 0) return "failed";
+    const total = Number(result.totalSessions);
+    const balance = Number.isInteger(total) && total > 0 ? `${remaining}/${total}` : String(remaining);
+    const plan = result.membershipPlan === "private_session" ? "Private รายครั้ง" : result.membershipPlan === "drop_in" ? "Drop-in" : "Class Pass";
+    const message = `GAMBIT JIUJITSU\nเช็กชื่อเข้าเรียนสำเร็จ\nแพ็กเกจ: ${plan}\nใช้สิทธิ์ 1 ครั้ง\nคงเหลือ ${balance} ครั้ง`;
+    const push = await fetch("https://api.line.me/v2/bot/message/push", {
+      method: "POST", headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+      body: JSON.stringify({to: recipient, messages: [{type: "text", text: message}]}), signal: AbortSignal.timeout(5000)
+    });
+    return push.ok ? "sent" : "failed";
+  } catch { return "failed"; }
+}
+
 async function handleTeacherCheckin(request, body) {
   const json = (data, status = 200) => new Response(JSON.stringify(data), {
     status,
@@ -119,8 +146,10 @@ async function handleTeacherCheckin(request, body) {
       // Existing RPC parameter and check-in rules are unchanged.
       p_checked_in_by: isOwner ? "owner" : `coach:${coach.id}`
     });
+    const lineNotification = await notifyTeacherCheckin(supabaseUrl, secretKey, memberId, result);
     return json({
       success: true,
+      lineNotification,
       alreadyCheckedIn: result.alreadyCheckedIn,
       message: result.alreadyCheckedIn ? "นักเรียนเช็กชื่อคลาสนี้แล้ว" : "ครูเช็กชื่อให้เรียบร้อยแล้ว",
       attendance: {
