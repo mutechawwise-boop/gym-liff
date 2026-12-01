@@ -108,7 +108,7 @@ const sessionsResponse = await fetch(
   `${supabaseUrl}/rest/v1/class_sessions` +
     `?session_date=eq.${requestedDate}` +
     `&status=eq.open` +
-    `&select=id,session_date,start_time,end_time,status,note,classes(id,name)` +
+    `&select=id,session_date,start_time,end_time,status,note,branch_id,display_name,classes(id,name)` +
     `&order=start_time.asc`,
   { headers }
 );
@@ -131,7 +131,7 @@ const sessionsResponse = await fetch(
     `${supabaseUrl}/rest/v1/class_sessions` +
       `?session_date=gte.${monthStart}` +
       `&session_date=lte.${monthEnd}` +
-      `&select=id,class_id,session_date,start_time,end_time,status,note,classes(id,name)` +
+      `&select=id,class_id,session_date,start_time,end_time,status,note,branch_id,display_name,classes(id,name)` +
       `&order=session_date.asc,start_time.asc`,
     { headers }
   );
@@ -153,6 +153,25 @@ if (!monthlySessionsResponse.ok) {
 
 const monthlySessions =
   await monthlySessionsResponse.json();
+const branchesResponse = await fetch(`${supabaseUrl}/rest/v1/gym_branches?select=id,name&order=id.asc`, {headers});
+const branches = branchesResponse.ok ? await branchesResponse.json() : [];
+let bookingCounts = null;
+try {
+  const ids = sessions.map(s => Number(s.id)).filter(n => Number.isSafeInteger(n) && n > 0);
+  const counts = {};
+  for (const id of ids) counts[id] = 0;
+  for (let i=0;i<ids.length;i+=50) {
+    for (let offset=0;;offset+=500) {
+      const r=await fetch(`${supabaseUrl}/rest/v1/gym_class_bookings?session_id=in.(${ids.slice(i,i+50).join(',')})&status=eq.booked&select=session_id&order=id.asc&limit=500&offset=${offset}`,{headers});
+      if (!r.ok) throw Error('booking count unavailable');
+      const rows=await r.json();
+      for(const row of rows) counts[row.session_id]=(counts[row.session_id]||0)+1;
+      if(rows.length<500) break;
+    }
+  }
+  bookingCounts=counts;
+} catch(e) { console.warn('booking count unavailable'); }
+
 
       // ดึงสมาชิกทั้งหมด
      const membersResponse = await fetch(
@@ -319,6 +338,8 @@ return json({
   sessions,
 
   monthlySessions,
+  branches,
+  bookingCounts,
 
   members,
 
