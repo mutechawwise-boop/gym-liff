@@ -1,3 +1,4 @@
+import { pushMemberCard } from "./lib/line.js";
 import { activeCoach, issueCoachSession, passwordHash, newSalt } from "./lib/coach-auth.js";
 import { supabase } from "./lib/supabase.js";
 
@@ -525,6 +526,17 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         const saved=await supabase.request(path,{method:'PATCH',body:JSON.stringify({quote_sent_at:new Date().toISOString()})});
         if(!saved.ok)return json({error:'LINE รับข้อความแล้ว แต่บันทึกสถานะไม่สำเร็จ'},502);
         return json({success:true});
+      }
+      if(requestUrl.searchParams.get('mode')==='private-live-approve'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||'');
+        if(!/^[1-9]\d{0,17}$/.test(id)||!Number.isFinite(Date.parse(b.submitted))||b.confirmed!==true)return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+        const r=await supabase.request('rpc/gym_approve_private_live',{method:'POST',body:JSON.stringify({p_id:id,p_submitted:b.submitted})});
+        const d=await r.json();if(!r.ok)return json({error:d.message||'อนุมัติไม่สำเร็จ'},409);
+        let notified=false;
+        try{const mr=await supabase.request('members?id=eq.'+d.member_id+'&select=*');if(!mr.ok)throw Error('member lookup');const m=(await mr.json())[0];const message=await pushMemberCard(m.line_user_id,m,'ต่ออายุสมาชิกสำเร็จ',{preview:true});const lr=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+process.env.LINE_CHANNEL_ACCESS_TOKEN,'Content-Type':'application/json','X-Line-Retry-Key':d.retry},body:JSON.stringify({to:m.line_user_id,messages:[message]})});notified=lr.ok||(lr.status===409&&!!lr.headers.get('x-line-accepted-request-id'));}catch(e){console.error('Private card delivery failed',e.message);}
+        return json({success:true,notified});
       }
       if(requestUrl.searchParams.get('mode')==='private-live-reject'){
         if(!isOwner)return json({error:'Owner only'},403);
