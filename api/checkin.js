@@ -186,6 +186,23 @@ export default {
     try {
       const body = await request.json();
       if (body?.mode === "renewal_payment_test") return renewalPaymentTest.fetch(request, body);
+      if (body?.mode === "coach_booking_list") {
+        const owner = Boolean(process.env.OWNER_KEY) && request.headers.get("x-admin-key") === process.env.OWNER_KEY;
+        if (!owner && !await activeCoach(request)) return json({error:"ไม่มีสิทธิ์"},401);
+        const sid = Number(body.sessionId);
+        if (!Number.isSafeInteger(sid) || sid <= 0) return json({error:"รหัสคลาสไม่ถูกต้อง"},400);
+        const url = process.env.SUPABASE_URL, secret = process.env.SUPABASE_SECRET_KEY;
+        if (!url || !secret) return json({error:"ตั้งค่า Supabase ไม่ครบ"},500);
+        const headers = {apikey:secret, Authorization:`Bearer ${secret}`};
+        const rows = [];
+        for (let offset=0;;offset+=500) {
+          const r = await fetch(`${url}/rest/v1/gym_class_bookings?session_id=eq.${sid}&status=eq.booked&select=member_id&order=id.asc&limit=500&offset=${offset}`,{headers});
+          if (!r.ok) return json({error:"โหลดรายชื่อผู้จองไม่สำเร็จ"},502);
+          const page=await r.json(); rows.push(...page);
+          if (page.length<500) break;
+        }
+        return json({success:true,bookings:rows});
+      }
       if (body && body.mode === "teacher_checkin") {
         return handleTeacherCheckin(request, body);
       }
