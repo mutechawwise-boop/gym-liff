@@ -514,7 +514,8 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
           if(!r.ok)return json({error:'บันทึกยอดไม่สำเร็จ'},502);q=(await r.json())[0];if(!q)return json({error:'มีการบันทึกแล้ว กรุณารีเฟรช'},409);
         }
         const plan=q.membership_plan==='private_session'?'Private รายครั้ง':'Private รายเดือน';
-        const message={type:'text',text:['GAMBIT JIUJITSU — แจ้งยอด Private',plan,'ยอด '+Number(q.quote_amount).toLocaleString('th-TH')+' บาท','จำนวนครั้ง: '+(q.quote_sessions??'ไม่จำกัด'),'เริ่ม '+q.quote_start+' ถึง '+q.quote_end,'วิธีชำระที่กำหนด: '+(q.quote_method==='cash'?'เงินสด':'เงินโอน'),q.quote_terms||'','กรุณาติดต่อเจ้าหน้าที่เพื่อยืนยันการชำระเงิน ยังไม่เปิดรับชำระผ่านระบบ'].filter(Boolean).join('\n')};
+        const message={type:'text',text:['GAMBIT JIUJITSU — แจ้งยอด Private',plan,'ยอด '+Number(q.quote_amount).toLocaleString('th-TH')+' บาท','จำนวนครั้ง: '+(q.quote_sessions??'ไม่จำกัด'),'เริ่ม '+q.quote_start+' ถึง '+q.quote_end,'วิธีชำระที่กำหนด: '+(q.quote_method==='cash'?'เงินสด':'เงินโอน'),q.quote_terms||'','เปิดหน้าชำระเงิน: https://liff.line.me/2010879060-PKqAwFmt?privatePay='+id].filter(Boolean).join('\n')};
+        if(q.payment_submitted_at)return json({error:'สมาชิกส่งหลักฐานแล้ว'},409);
         const retry=q.quote_sent_at?crypto.randomUUID():q.quote_retry;
         const result=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Line-Retry-Key':retry},body:JSON.stringify({to:member.line_user_id,messages:[message]})});
         if(!result.ok&&!(result.status===409&&result.headers.get('x-line-accepted-request-id')))return json({error:'บันทึกยอดแล้ว แต่ LINE ส่งไม่สำเร็จ ('+result.status+') กรุณารีเฟรชและส่งซ้ำ'},502);
@@ -522,10 +523,14 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if(!saved.ok)return json({error:'LINE รับข้อความแล้ว แต่บันทึกสถานะไม่สำเร็จ'},502);
         return json({success:true});
       }
+      if(requestUrl.searchParams.get('mode')==='private-live-slip'){
+        if(!isOwner)return json({error:'Owner only'},403);const id=requestUrl.searchParams.get('id')||'';if(!/^[1-9]\d{0,17}$/.test(id))return json({error:'Invalid ID'},400);
+        const r=await supabase.request('gym_private_requests?id=eq.'+id+'&select=payment_slip');if(!r.ok)return json({error:'Lookup failed'},502);return json({slip:(await r.json())[0]?.payment_slip||null});
+      }
       if(requestUrl.searchParams.get('mode')==='private-requests'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='GET')return json({error:'Method not allowed'},405);
-        const r=await supabase.request('gym_private_requests?select=*&order=created_at.desc&limit=100');
+        const r=await supabase.request('gym_private_requests?select=id,member_id,member_name,membership_plan,note,status,created_at,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,quote_retry,quote_sent_at,payment_submitted_at&order=created_at.desc&limit=100');
         if(!r.ok)return json({error:'โหลดคำขอ Private ไม่สำเร็จ'},502);
         return json({rows:await r.json()});
       }
