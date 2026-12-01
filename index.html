@@ -1416,6 +1416,12 @@ const renewStatus =
       }).format(date);
     }
 
+    async function showPrivatePayment(id,token){
+      const panel=document.createElement('main');panel.style.cssText='position:fixed;inset:0;z-index:999999;background:white;color:#222;overflow:auto;padding:24px;font:16px sans-serif';document.body.append(panel);
+      const add=(tag,t)=>{const e=document.createElement(tag);e.textContent=t;panel.append(e);return e;};
+      const call=async(action,slip_data)=>{const r=await fetch('/api/checkin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'private_live_payment',idToken:token,id,action,slip_data})});const d=await r.json();if(!r.ok)throw Error(d.error);return d;};
+      add('h2','GAMBIT JIUJITSU — ชำระเงิน Private');try{const {quote:q}=await call('get');add('h3',Number(q.quote_amount).toLocaleString('th-TH')+' บาท');add('p',(q.membership_plan==='private_session'?'Private รายครั้ง · '+q.quote_sessions+' ครั้ง':'Private รายเดือน')+' | '+q.quote_start+' ถึง '+q.quote_end);add('p',q.quote_terms||'');if(q.payment_submitted_at){add('p','ส่งหลักฐานแล้ว — รอตรวจสอบ');return;}add('p',q.quote_method==='cash'?'เงินสด: ชำระกับเจ้าหน้าที่ (แนบหลักฐานได้ถ้ามี)':'เงินโอน: สแกน QR และแนบสลิป');if(q.quote_method==='transfer'){const img=document.createElement('img');img.src='/images/payment-qr.jpg';img.style.cssText='width:100%;max-width:300px;display:block';panel.append(img);}const file=document.createElement('input');file.type='file';file.accept='image/jpeg,image/png';panel.append(file);const btn=add('button','ส่งหลักฐาน / แจ้งชำระเงิน');const msg=add('p','');btn.onclick=async()=>{btn.disabled=true;try{const f=file.files[0];if(f&&f.size>1000000)throw Error('ไฟล์ไม่เกิน 1 MB');const slip=f?await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(f);}):null;await call('submit',slip);msg.textContent='ส่งสำเร็จ — รอเจ้าหน้าที่ตรวจสอบ';file.disabled=true;}catch(e){msg.textContent=e.message;btn.disabled=false;}};}catch(e){add('p',e.message);}
+    }
     async function initializeLiff() {
       try {
         await liff.init({
@@ -1452,6 +1458,8 @@ if (
 
   return;
 }
+        const privatePay=new URLSearchParams(location.search).get('privatePay')||new URLSearchParams(new URLSearchParams(location.search).get('liff.state')?.replace(/^\/?\?/,'')||'').get('privatePay');
+        if(privatePay){await showPrivatePayment(privatePay,idToken);return;}
         const profile = await liff.getProfile();
         const lineUserId = profile.userId;
 
