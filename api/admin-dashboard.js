@@ -495,6 +495,33 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if(requestUrl.searchParams.get('mode')==='private-live-quote'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||'');
+        if(!/^[1-9]\d{0,17}$/.test(id))return json({error:'Invalid ID'},400);
+        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error('Database lookup failed');return (await r.json())[0];};
+        const path='gym_private_requests?id=eq.'+id+'&status=eq.pending';
+        let q=await get(path+'&select=*');if(!q)return json({error:'ไม่พบคำขอ'},404);
+        const member=await get('members?id=eq.'+q.member_id+'&select=line_user_id,membership_expiry_date');
+        if(!/^U[a-f0-9]{32}$/i.test(member?.line_user_id||''))return json({error:'ไม่พบบัญชี LINE สมาชิก'},409);
+        const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)return json({error:'LINE token missing'},503);
+        if(!q.quote_retry){
+          const amount=Number(b.amount),start=String(b.start||''),end=String(b.end||''),sessions=q.membership_plan==='private_session'?Number(b.sessions):null,method=b.method,terms=String(b.terms||'');
+          const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+          if(!Number.isFinite(amount)||amount<=0||amount>99999999||Math.abs(amount*100-Math.round(amount*100))>0.00001||!validDate(start)||!validDate(end)||end<start||start<getBangkokDateString()||(member.membership_expiry_date&&start<=String(member.membership_expiry_date).slice(0,10))||(sessions!==null&&(!Number.isSafeInteger(sessions)||sessions<1||sessions>10000))||!['cash','transfer'].includes(method)||terms.length>1000)return json({error:'ตรวจสอบราคา จำนวนครั้ง และวันที่ (ต้องไม่ซ้อนแพ็กเกจเดิม)'},400);
+          const r=await supabase.request(path+'&quote_retry=is.null',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({quote_amount:amount,quote_start:start,quote_end:end,quote_sessions:sessions,quote_method:method,quote_terms:terms,quote_retry:crypto.randomUUID()})});
+          if(!r.ok)return json({error:'บันทึกยอดไม่สำเร็จ'},502);q=(await r.json())[0];if(!q)return json({error:'มีการบันทึกแล้ว กรุณารีเฟรช'},409);
+        }
+        const plan=q.membership_plan==='private_session'?'Private รายครั้ง':'Private รายเดือน';
+        const message={type:'text',text:['GAMBIT JIUJITSU — แจ้งยอด Private',plan,'ยอด '+Number(q.quote_amount).toLocaleString('th-TH')+' บาท','จำนวนครั้ง: '+(q.quote_sessions??'ไม่จำกัด'),'เริ่ม '+q.quote_start+' ถึง '+q.quote_end,'วิธีชำระที่กำหนด: '+(q.quote_method==='cash'?'เงินสด':'เงินโอน'),q.quote_terms||'','กรุณาติดต่อเจ้าหน้าที่เพื่อยืนยันการชำระเงิน ยังไม่เปิดรับชำระผ่านระบบ'].filter(Boolean).join('\n')};
+        const retry=q.quote_sent_at?crypto.randomUUID():q.quote_retry;
+        const result=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Line-Retry-Key':retry},body:JSON.stringify({to:member.line_user_id,messages:[message]})});
+        if(!result.ok&&!(result.status===409&&result.headers.get('x-line-accepted-request-id')))return json({error:'บันทึกยอดแล้ว แต่ LINE ส่งไม่สำเร็จ ('+result.status+') กรุณารีเฟรชและส่งซ้ำ'},502);
+        const saved=await supabase.request(path,{method:'PATCH',body:JSON.stringify({quote_sent_at:new Date().toISOString()})});
+        if(!saved.ok)return json({error:'LINE รับข้อความแล้ว แต่บันทึกสถานะไม่สำเร็จ'},502);
+        return json({success:true});
+      }
       if(requestUrl.searchParams.get('mode')==='private-requests'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='GET')return json({error:'Method not allowed'},405);
