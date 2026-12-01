@@ -263,6 +263,40 @@ const requestedSessionId =
       };
 
       const todayThailand = getThailandDateKey(now);
+      // Booking is independent of attendance and never deducts entitlements.
+      if (['booking_list','booking_add','booking_cancel'].includes(mode)) {
+        const db = async (path, options={}) => {
+          const r = await fetch(`${supabaseUrl}/rest/v1/${path}`, {...options, headers:{...commonHeaders,...options.headers}});
+          if (!r.ok) { console.error('booking database error',r.status); throw new Error('booking database error'); }
+          return r.status===204 ? null : await r.json();
+        };
+        const members = await db(`members?line_user_id=eq.${encodeURIComponent(lineUserId)}&select=id,member_status,membership_plan,membership_start_date,membership_expiry_date,remaining_sessions&limit=2`);
+        if(members.length!==1) return json({error:'ไม่พบสมาชิกหรือข้อมูลสมาชิกซ้ำ'},403);
+        const m=members[0];
+        const own=`member_id=eq.${m.id}`;
+        const sid=Number(body.sessionId);
+        if(mode!=='booking_list' && (!Number.isSafeInteger(sid)||sid<=0)) return json({error:'คลาสไม่ถูกต้อง'},400);
+        if(mode==='booking_cancel') {
+          await db(`gym_class_bookings?${own}&session_id=eq.${sid}&status=eq.booked`,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:'cancelled',cancelled_at:now})});
+          return json({success:true});
+        }
+        const branches=await db('gym_branches?active=eq.true&select=id,name&order=id');
+        const access=await db(`member_classes?${own}&status=eq.active&select=class_id`);
+        const ids=access.map(x=>Number(x.class_id)).filter(Number.isSafeInteger);
+        const bids=branches.map(x=>Number(x.id)).filter(Number.isSafeInteger);
+        const bookings=await db(`gym_class_bookings?${own}&status=eq.booked&select=session_id`);
+        const booked=new Set(bookings.map(x=>String(x.session_id)));
+        const eligible=m.member_status==='active' && m.membership_start_date && m.membership_expiry_date && (!(/^(class_pass|drop_in|private_session)/.test(m.membership_plan||'')) || Number(m.remaining_sessions)>0);
+        const sessions=ids.length&&bids.length ? await db(`class_sessions?session_date=eq.${todayThailand}&status=eq.open&class_id=in.(${ids.join(',')})&branch_id=in.(${bids.join(',')})&select=id,branch_id,display_name,session_date,start_time,end_time,classes(name)&order=start_time.asc`) : [];
+        const clock=new Date(Date.now()+7*3600000).toISOString().slice(11,19);
+        const canBook=x=>Boolean(eligible && x.session_date>=m.membership_start_date && x.session_date<=m.membership_expiry_date && String(x.start_time).slice(0,8)>clock && !/private/i.test((x.display_name||'')+' '+(x.classes?.name||'')));
+        if(mode==='booking_list') return json({success:true,branches,sessions:sessions.filter(x=>canBook(x)||booked.has(String(x.id))).map(x=>({...x,booked:booked.has(String(x.id)),canBook:canBook(x)}))});
+        const session=sessions.find(x=>Number(x.id)===sid);
+        if(!session||!canBook(session)) return json({error:'ไม่สามารถจองคลาสนี้ได้'},403);
+        if(!booked.has(String(sid))) await db('gym_class_bookings?on_conflict=session_id,member_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({session_id:sid,member_id:m.id,status:'booked',booked_at:now,cancelled_at:null})});
+        return json({success:true});
+      }
+
 // =====================================
 // PROFILE MODE
 // โหลดข้อมูลสมาชิกโดยไม่ต้องมีคลาสเปิด
