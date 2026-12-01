@@ -666,6 +666,17 @@ if (mode === "payment_history") {
 // ส่งคำขอต่ออายุสมาชิก
 // =====================================
 
+if (mode === "private_request") {
+  const plan=body.membershipPlan,note=body.note||'';
+  if(!['private_monthly','private_session'].includes(plan)||typeof note!=='string'||note.length>1000)return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+  const r=await renewalTestSupabase.request(`members?line_user_id=eq.${encodeURIComponent(lineUserId)}&select=id,display_name,nickname`);
+  if(!r.ok)return json({error:'อ่านสมาชิกไม่สำเร็จ'},502);
+  const rows=await r.json();if(rows.length!==1)return json({error:'ไม่พบสมาชิกหรือบัญชีซ้ำ'},404);
+  const m=rows[0];const result=await renewalTestSupabase.request('gym_private_requests',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({member_id:m.id,member_name:m.display_name||m.nickname||'สมาชิก',membership_plan:plan,note})});
+  if(result.status===409)return json({error:'มีคำขอ Private ที่ยังรอดำเนินการอยู่'},409);
+  if(!result.ok)return json({error:'บันทึกคำขอไม่สำเร็จ'},502);
+  return json({success:true});
+}
 if (mode === "renew_request_test") {
   if (process.env.VERCEL_ENV !== "preview") return json({error:"Preview only"},403);
   const plan = String(body.membershipPlan || "");
