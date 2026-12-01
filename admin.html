@@ -1027,6 +1027,10 @@ title="แจ้งลืมเช็กอินย้อนหลัง"
     </div>
   </div>
 
+  <div style="margin:0 0 16px;max-width:320px">
+    <label for="scheduleBranchFilter" style="display:block;margin-bottom:6px;font-weight:600">สาขา</label>
+    <select id="scheduleBranchFilter" style="width:100%"><option value="">ทุกสาขา</option></select>
+  </div>
   <div class="today-attendance-summary" aria-label="สรุปคลาสประจำวันที่เลือก">
     <article class="summary-card">
       <span class="summary-label">🥋 คลาสที่เปิด</span>
@@ -1546,11 +1550,20 @@ function renderMonthlySchedule() {
     elements.scheduleDate.value;
 
 
+  const branchFilter = document.getElementById("scheduleBranchFilter");
+  const previousBranch = branchFilter.value;
+  const branches = Array.isArray(state.overview?.branches) ? state.overview.branches : [];
+  const branchNames = new Map(branches.map(b => [String(b.id), b.name]));
+  branchFilter.replaceChildren(new Option("ทุกสาขา", ""));
+  for (const b of branches) branchFilter.add(new Option(b.name, String(b.id)));
+  if (branchNames.has(previousBranch)) branchFilter.value = previousBranch;
+  branchFilter.onchange = renderMonthlySchedule;
+  const safeBranchText = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const daySessions =
     sessions.filter(
       (session) =>
         session.session_date ===
-        selectedDate
+        selectedDate && (!branchFilter.value || String(session.branch_id) === branchFilter.value)
     );
 
 
@@ -1664,7 +1677,7 @@ function renderMonthlySchedule() {
             >
 
               <div>
-
+                <div style="display:inline-block;background:#e9e9eb;color:#333;border-radius:8px;padding:5px 10px;margin-bottom:8px;font-size:13px;font-weight:600">📍 ${safeBranchText(branchNames.get(String(session.branch_id)) || (session.branch_id ? `สาขา #${session.branch_id}` : "ไม่ระบุสาขา"))}</div>
                 <strong
                   style="
                     display:block;
@@ -1720,6 +1733,7 @@ function renderMonthlySchedule() {
     gap:8px;
   "
 >
+  ${cancelled ? "" : `<span style="font-size:13px;color:#555">จอง ${state.overview?.bookingCounts?.[session.id] ?? "—"} คน</span>`}
   ${cancelled ? "" : `<span class="class-attendance-count">✅ ${countsBySession.get(String(session.id))?.size ?? 0} คนเช็กชื่อแล้ว</span>`}
   <strong>
     ${
