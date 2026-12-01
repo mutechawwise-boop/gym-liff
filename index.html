@@ -1103,6 +1103,8 @@
   </button>
 
 
+  <button id="bookingButton" class="action-card" type="button"><span class="action-icon">▦</span><span class="action-text"><strong>จองคลาสเรียน</strong><small>Book Class</small></span></button>
+
   <button
     id="historyButton"
     class="action-card"
@@ -2685,6 +2687,20 @@ if (paymentMethod === "transfer") {
   }
 );
     initializeLiff();
+
+    // Booking panel: isolated from the existing check-in flow.
+    (()=>{
+      const btn=document.getElementById('bookingButton');
+      const panel=document.createElement('section'); panel.hidden=true;
+      panel.style.cssText='margin:16px 0;padding:18px;background:#fff;color:#171717;border:1px solid #ddd;border-radius:18px';
+      panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2>จองคลาสวันนี้</h2><button type="button" data-close>ปิด</button></div><p>จองฟรี ไม่หักสิทธิ์จนกว่าโค้ชจะเช็กชื่อ</p><select aria-label="สาขา" style="width:100%;padding:12px;border-radius:10px"></select><p role="status"></p><div data-list></div>';
+      document.getElementById('memberMenu').after(panel);
+      const select=panel.querySelector('select'), status=panel.querySelector('[role=status]'), list=panel.querySelector('[data-list]'); let data, busy=false;
+      async function call(mode,sessionId){const r=await fetch('/api/checkin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,sessionId,idToken:liff.getIDToken()})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'ไม่สำเร็จ');return d;}
+      function render(){list.replaceChildren();const rows=(data?.sessions||[]).filter(x=>!select.value||String(x.branch_id)===select.value);if(!rows.length){list.textContent='ไม่มีคลาสที่เปิดให้จอง';return;}for(const x of rows){const card=document.createElement('div');card.style.cssText='border:1px solid #ddd;border-radius:12px;padding:14px;margin:10px 0';const name=document.createElement('strong');name.textContent=x.display_name||x.classes?.name||'คลาสเรียน';const time=document.createElement('p');time.textContent=String(x.start_time).slice(0,5)+' – '+String(x.end_time).slice(0,5);const b=document.createElement('button');b.type='button';b.textContent=x.booked?'ยกเลิกการจอง':'จองคลาส';b.style.cssText='width:100%;padding:12px;border:0;border-radius:10px;background:#171717;color:white;font-weight:bold';b.disabled=busy||(!x.booked&&!x.canBook);b.onclick=async()=>{if(busy)return;busy=true;render();try{await call(x.booked?'booking_cancel':'booking_add',x.id);await load();status.textContent=x.booked?'ยกเลิกการจองแล้ว':'จองสำเร็จ — กรุณาให้โค้ชเช็กชื่อเมื่อมาเรียน';}catch(e){status.textContent=e.message;}finally{busy=false;render();}};card.append(name,time,b);list.append(card);}}
+      async function load(){const prev=select.value;data=await call('booking_list');select.replaceChildren(new Option('ทุกสาขา',''));for(const b of data.branches)select.add(new Option(b.name,String(b.id)));select.value=prev;render();}
+      select.onchange=render;panel.querySelector('[data-close]').onclick=()=>panel.hidden=true;btn.onclick=async()=>{panel.hidden=false;status.textContent='กำลังโหลด...';try{await load();status.textContent='';}catch(e){status.textContent=e.message;}panel.scrollIntoView({behavior:'smooth'});};
+    })();
   </script>
 </body>
 </html>
