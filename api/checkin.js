@@ -671,13 +671,13 @@ if (mode === "private_live_payment") {
   const mr=await renewalTestSupabase.request('members?line_user_id=eq.'+encodeURIComponent(lineUserId)+'&select=id');
   if(!mr.ok)return json({error:'Member lookup failed'},502);const ms=await mr.json();if(ms.length!==1)return json({error:'Member not found'},404);
   const path='gym_private_requests?id=eq.'+id+'&member_id=eq.'+ms[0].id+'&status=eq.pending&quote_sent_at=not.is.null';
-  const qr=await renewalTestSupabase.request(path+'&select=id,membership_plan,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,payment_submitted_at');
+  const qr=await renewalTestSupabase.request(path+'&select=id,membership_plan,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,payment_submitted_at,payment_rejection_reason');
   if(!qr.ok)return json({error:'Quote lookup failed'},502);const q=(await qr.json())[0];if(!q)return json({error:'ไม่พบยอดชำระ'},404);
   if(body.action==='get')return json({quote:q});
   if(body.action!=='submit'||q.payment_submitted_at)return json({error:'ส่งรายการแล้วหรือคำสั่งไม่ถูกต้อง'},409);
   const slip=body.slip_data||null;
   if((q.quote_method==='transfer'&&!slip)||(slip&&(typeof slip!=='string'||slip.length>1400000||!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(slip))))return json({error:'กรุณาแนบ JPEG/PNG ไม่เกิน 1 MB'},400);
-  const saved=await renewalTestSupabase.request(path+'&payment_submitted_at=is.null',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_slip:slip,payment_submitted_at:new Date().toISOString()})});
+  const saved=await renewalTestSupabase.request(path+'&payment_submitted_at=is.null',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_slip:slip,payment_rejection_reason:null,payment_submitted_at:new Date().toISOString()})});
   if(!saved.ok)return json({error:'บันทึกไม่สำเร็จ'},502);if(!(await saved.json()).length)return json({error:'ส่งรายการแล้ว'},409);return json({success:true});
 }
 if (mode === "private_request") {
