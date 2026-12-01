@@ -523,6 +523,16 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if(!saved.ok)return json({error:'LINE รับข้อความแล้ว แต่บันทึกสถานะไม่สำเร็จ'},502);
         return json({success:true});
       }
+      if(requestUrl.searchParams.get('mode')==='private-live-reject'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||''),reason=String(b.reason||'').trim(),submitted=String(b.submitted||'');
+        if(!/^[1-9]\d{0,17}$/.test(id)||!reason||reason.length>500||!Number.isFinite(Date.parse(submitted)))return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+        const r=await supabase.request('gym_private_requests?id=eq.'+id+'&status=eq.pending&payment_submitted_at=eq.'+encodeURIComponent(submitted),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_submitted_at:null,payment_rejection_reason:reason})});
+        if(!r.ok)return json({error:'บันทึกไม่สำเร็จ'},502);
+        if(!(await r.json()).length)return json({error:'รายการเปลี่ยนแล้ว กรุณารีเฟรช'},409);
+        return json({success:true});
+      }
       if(requestUrl.searchParams.get('mode')==='private-live-slip'){
         if(!isOwner)return json({error:'Owner only'},403);const id=requestUrl.searchParams.get('id')||'';if(!/^[1-9]\d{0,17}$/.test(id))return json({error:'Invalid ID'},400);
         const r=await supabase.request('gym_private_requests?id=eq.'+id+'&select=payment_slip');if(!r.ok)return json({error:'Lookup failed'},502);return json({slip:(await r.json())[0]?.payment_slip||null});
@@ -530,7 +540,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
       if(requestUrl.searchParams.get('mode')==='private-requests'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='GET')return json({error:'Method not allowed'},405);
-        const r=await supabase.request('gym_private_requests?select=id,member_id,member_name,membership_plan,note,status,created_at,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,quote_retry,quote_sent_at,payment_submitted_at&order=created_at.desc&limit=100');
+        const r=await supabase.request('gym_private_requests?select=id,member_id,member_name,membership_plan,note,status,created_at,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,quote_retry,quote_sent_at,payment_submitted_at,payment_rejection_reason&order=created_at.desc&limit=100');
         if(!r.ok)return json({error:'โหลดคำขอ Private ไม่สำเร็จ'},502);
         return json({rows:await r.json()});
       }
