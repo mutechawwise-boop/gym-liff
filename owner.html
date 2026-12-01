@@ -972,7 +972,7 @@
       <div class="report-controls"><button type="submit">บันทึกร่างทดสอบ</button></div><p id="pkgResult" role="status"></p>
     </form>
   </details>
-  <div id="renewalTestRequests" hidden></div>
+  <section id="privateLiveRequests"><h3>คำขอ Private จริง</h3><button type="button" id="privateLiveRefresh">รีเฟรชคำขอ</button><div id="privateLiveList" role="status"></div></section><div id="renewalTestRequests" hidden></div>
   <div
     id="membershipRenewalList"
     class="empty-state"
@@ -1668,6 +1668,10 @@ const pendingRenewalCount =
 const membershipRenewalList =
   document.getElementById("membershipRenewalList");
 
+const loadPrivateLive=async()=>{
+ const box=document.getElementById('privateLiveList');box.textContent='กำลังโหลด...';
+ try{const r=await fetch('/api/admin-dashboard?mode=private-requests',{headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error);box.replaceChildren();for(const row of d.rows){const card=document.createElement('article');const h=document.createElement('strong');h.textContent=row.member_name+' — '+(row.membership_plan==='private_monthly'?'Private รายเดือน':'Private รายครั้ง');const p=document.createElement('p');p.textContent='รอกำหนดราคา | '+new Date(row.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'});const note=document.createElement('p');note.textContent='หมายเหตุ: '+(row.note||'-');card.append(h,p,note);box.append(card);}if(!d.rows.length)box.textContent='ไม่มีคำขอ';}catch(e){box.textContent=e.message;}
+};document.getElementById('privateLiveRefresh').onclick=loadPrivateLive;loadPrivateLive();
 const testBox = document.getElementById("renewalTestRequests");
 const allTestRows = data.renewalTestRequests || [];
 const testRows = allTestRows.filter(r=>!r.private_quote?.notified_at);
