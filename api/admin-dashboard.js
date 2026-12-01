@@ -495,6 +495,14 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if(requestUrl.searchParams.get('mode')==='private-requests'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='GET')return json({error:'Method not allowed'},405);
+        const r=await supabase.request('gym_private_requests?select=*&order=created_at.desc&limit=100');
+        if(!r.ok)return json({error:'โหลดคำขอ Private ไม่สำเร็จ'},502);
+        return json({rows:await r.json()});
+      }
+
       if (requestUrl.searchParams.get("mode") === "renewal-line-test") {
         if (!isOwner || process.env.VERCEL_ENV !== "preview" || request.method !== "POST") return json({error:"Owner preview only"},403);
         const b=await request.json(), id=String(b.id||"");
