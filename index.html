@@ -1090,7 +1090,7 @@
     <section id="memberMenu" class="member-actions">
 
   <button
-    id="checkinButton"
+    id="checkinButton" style="display:none!important" aria-hidden="true" tabindex="-1"
     class="action-card"
     type="button"
   >
@@ -1486,7 +1486,7 @@ statusElement.textContent =
 
 await loadMemberProfile(idToken);
 
-checkinButton.style.display = "flex";
+checkinButton.style.display = "none";
 
     checkinButton.addEventListener(
   "click",
@@ -1863,7 +1863,7 @@ if (isSessionBased) {
 
   statusElement.className = "";
   statusElement.textContent =
-    "พร้อมแล้ว กดเช็กชื่อเข้าเรียนได้เลย";
+    "พร้อมแล้ว กดจองคลาสเรียน แล้วให้โค้ชเช็กชื่อเมื่อมาเรียน";
 }
     async function loadCheckinSessions() {
   const idToken = liff.getIDToken();
