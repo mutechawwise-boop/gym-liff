@@ -92,7 +92,7 @@ if (mode !== "line_register") {
   const ownerKey =
     process.env.OWNER_KEY;
 
-  if (["owner_approve_registration", "owner_reject_registration"].includes(mode)) {
+  if (["owner_approve_registration", "owner_reject_registration", "owner_private_registration_quote"].includes(mode)) {
     if (
       !ownerKey ||
       !accessKey ||
@@ -199,7 +199,7 @@ const MEMBERSHIP_PRICES = {
     class_pass_12: 2500,
     adult_monthly: 2900,
     kids_monthly: 2900,
-    private: null
+    private: null, private_session: null, private_monthly: null
   },
 
   foreigner: {
@@ -207,7 +207,7 @@ const MEMBERSHIP_PRICES = {
     class_pass_12: 3000,
     adult_monthly: 3500,
     kids_monthly: 3500,
-    private: null
+    private: null, private_session: null, private_monthly: null
   }
 };
 
@@ -245,6 +245,8 @@ if (
   );
 }
 
+const isPrivateRequest = ["private_session", "private_monthly"].includes(membershipPlan);
+if (isPrivateRequest && paymentMethod) return json({error:"Private registration does not accept payment before quotation"},400);
 const paymentAmount =
   nationalityPrices[membershipPlan];
 if (paymentMethod === "transfer") {
@@ -275,7 +277,7 @@ if (paymentMethod === "transfer") {
     );
   }
 
-  if (!["cash", "transfer"].includes(paymentMethod)) {
+  if (!isPrivateRequest && !["cash", "transfer"].includes(paymentMethod)) {
     return json(
       { error: "วิธีชำระเงินไม่ถูกต้อง" },
       400
@@ -555,7 +557,8 @@ if (paymentMethod === "transfer") {
         emergency_contact_phone:
           emergencyContactPhone || null,
         membership_plan: membershipPlan,
-        payment_method: paymentMethod,
+        payment_method: isPrivateRequest ? null : paymentMethod,
+        ...(isPrivateRequest ? {private_request_status:"pending_quote",private_request_note:String(body.privateRequestNote||"").trim().slice(0,1000),preferred_language:body.preferredLanguage==="en"?"en":"th"}:{}),
         payment_status: "pending",
         registration_status: "pending",
         payment_amount: paymentAmount,
@@ -597,6 +600,30 @@ slip_uploaded_at: slipUploadedAt
     registration: registrations[0]
   });
 }
+if (mode === "owner_private_registration_quote") {
+  const id=Number(body.registrationId), amount=Number(body.amount), start=String(body.start||""), end=String(body.end||""), terms=String(body.terms||"").trim();
+  const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+  if(!Number.isSafeInteger(id)||id<1||!Number.isFinite(amount)||amount<=0||amount>99999999||Math.abs(amount*100-Math.round(amount*100))>0.00001||!validDate(start)||!validDate(end)||end<start||terms.length>1000)return json({error:"ตรวจสอบราคา วันที่ และเงื่อนไข"},400);
+  const headers={apikey:supabaseSecretKey,Authorization:`Bearer ${supabaseSecretKey}`,"Content-Type":"application/json",Prefer:"return=representation"};
+  const path=`${supabaseUrl}/rest/v1/member_registration?id=eq.${id}&registration_status=eq.pending&membership_plan=in.(private_session,private_monthly)`;
+  const r=await fetch(path+"&select=*",{headers});if(!r.ok)return json({error:"อ่านคำขอไม่สำเร็จ"},502);
+  const q=(await r.json())[0];if(!q||!["pending_quote","awaiting_payment"].includes(q.private_request_status)||!q.line_user_id)return json({error:"คำขอไม่พร้อมแจ้งยอด"},409);
+  const sessions=q.membership_plan==="private_session"?Number(body.sessions):null;
+  if(sessions!==null&&(!Number.isSafeInteger(sessions)||sessions<1||sessions>10000))return json({error:"จำนวนครั้งไม่ถูกต้อง"},400);
+  const patch={private_quote_amount:amount,private_quote_sessions:sessions,private_quote_start:start,private_quote_end:end,private_quote_terms:terms};
+  const saved=await fetch(path+`&private_request_status=eq.${q.private_request_status}`,{method:"PATCH",headers,body:JSON.stringify(patch)});
+  if(!saved.ok||!(await saved.json()).length)return json({error:"บันทึกยอดไม่สำเร็จ"},409);
+  const en=q.preferred_language==="en";
+  const plan=q.membership_plan==="private_session"?(en?"Private Class Pass":"Private รายครั้ง"):(en?"Private Monthly":"Private รายเดือน");
+  const txt=(text,extra={})=>({type:"text",text:String(text),wrap:true,...extra});
+  const row=(label,value)=>({type:"box",layout:"horizontal",spacing:"sm",contents:[txt(label,{color:"#666666",size:"sm",flex:4}),txt(value,{align:"end",size:"sm",weight:"bold",flex:6})]});
+  const flex={type:"flex",altText:en?"GAMBIT membership quotation":"GAMBIT แจ้งยอดสมัครสมาชิก",contents:{type:"bubble",header:{type:"box",layout:"vertical",backgroundColor:"#171717",contents:[txt("GAMBIT JIUJITSU",{color:"#FFFFFF",weight:"bold",size:"xl"}),txt(en?"Membership quotation":"แจ้งยอดสมัครสมาชิก",{color:"#FFFFFF",size:"sm"})]},body:{type:"box",layout:"vertical",spacing:"md",contents:[txt(plan,{weight:"bold",size:"xl"}),txt(en?"Amount due":"ยอดที่ต้องชำระ",{color:"#666666",size:"sm"}),txt(`${amount.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} THB`,{weight:"bold",size:"xxl",color:"#15803D"}),{type:"separator"},row(en?"Sessions":"จำนวนครั้ง",sessions===null?(en?"Unlimited":"ไม่จำกัด"):String(sessions)),row(en?"Start date":"วันเริ่มต้น",start),row(en?"Expiry date":"วันหมดอายุ",end),...(terms?[txt(terms,{size:"sm"})]:[]),txt(en?"Payment is not open yet. Please do not pay.":"ยังไม่เปิดรับชำระเงิน กรุณาอย่าเพิ่งชำระ",{size:"sm",color:"#991B1B"})]},footer:{type:"box",layout:"vertical",contents:[{type:"button",style:"primary",color:"#171717",action:{type:"uri",label:en?"Payment status":"สถานะการชำระเงิน",uri:"https://gym-liff.vercel.app/private-registration-payment.html?lang="+(en?"en":"th")}}]}}};
+  try{const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)throw Error("LINE token missing");const sent=await fetch("https://api.line.me/v2/bot/message/push",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({to:q.line_user_id,messages:[flex]})});if(!sent.ok)throw Error("LINE push failed");}catch(e){return json({error:"บันทึกยอดแล้ว แต่ส่ง LINE ไม่สำเร็จ กรุณาส่งซ้ำ"},502);}
+  const done=await fetch(path+`&private_request_status=eq.${q.private_request_status}`,{method:"PATCH",headers,body:JSON.stringify({private_quote_sent_at:new Date().toISOString(),private_request_status:"awaiting_payment"})});
+  if(!done.ok||!(await done.json()).length)return json({error:"ส่ง LINE แล้ว แต่บันทึกสถานะไม่สำเร็จ"},502);
+  return json({success:true});
+}
+
 if (mode === "owner_reject_registration") {
   const registrationId = Number(body.registrationId);
   const rejectionReason = String(body.rejectionReason || "").trim();
@@ -899,6 +926,7 @@ if (!beltRows.length) {
       registration.membership_plan || ""
     ).trim();
 
+  if (["private_session","private_monthly"].includes(membershipPlan)) return json({error:"Private registration requires quotation and payment review before approval"},409);
   const isClassPass =
   membershipPlan.startsWith(
     "class_pass_"
