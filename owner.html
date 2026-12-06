@@ -1930,7 +1930,7 @@ registrationList.onclick = (event) => {
       document.getElementById("registrationApprovalFields").hidden = !isPending || privatePlan;
       const el=id=>document.getElementById(id);
       el("privateRegistrationQuote").hidden=!(isPending&&privatePlan);
-      el("prStatus").textContent=(registration.membership_plan==="private_session"?"Private รายครั้ง":"Private รายเดือน")+" · "+(registration.private_request_status==="pending_review"?"รอตรวจสอบสลิป":registration.private_request_status==="awaiting_payment"?"แจ้งยอดแล้ว":"รอแจ้งยอด");
+      el("prStatus").textContent=(registration.membership_plan==="private_session"?"Private รายครั้ง":"Private รายเดือน")+" · "+(registration.private_request_status==="pending_review"?(registration.payment_method==="cash"?"รอยืนยันรับเงินสด":"รอตรวจสอบสลิป"):registration.private_request_status==="awaiting_payment"?"แจ้งยอดแล้ว":"รอแจ้งยอด");
       el("prNote").textContent=registration.private_request_note||"ไม่มีรายละเอียดเพิ่มเติม";
       el("prAmount").value=registration.private_quote_amount??"";el("prSessions").value=registration.private_quote_sessions??"";el("prSessionsLabel").hidden=registration.membership_plan!=="private_session";el("prStart").value=registration.private_quote_start||"";el("prEnd").value=registration.private_quote_end||"";el("prTerms").value=registration.private_quote_terms||"";el("prMessage").textContent="";
       el("prSend").hidden=registration.private_request_status==="pending_review";
