@@ -298,15 +298,14 @@ const requestedSessionId =
           return json({success:true});
         }
         const branches=await db('gym_branches?active=eq.true&select=id,name&order=id');
-        const access=await db(`member_classes?${own}&status=eq.active&select=class_id`);
-        const ids=access.map(x=>Number(x.class_id)).filter(Number.isSafeInteger);
+        
         const bids=branches.map(x=>Number(x.id)).filter(Number.isSafeInteger);
         const bookings=await db(`gym_class_bookings?${own}&status=eq.booked&select=session_id`);
         const booked=new Set(bookings.map(x=>String(x.session_id)));
         const eligible=m.member_status==='active' && m.membership_start_date && m.membership_expiry_date && (!(/^(class_pass|drop_in|private_session)/.test(m.membership_plan||'')) || Number(m.remaining_sessions)>0);
-        const sessions=ids.length&&bids.length ? await db(`class_sessions?session_date=eq.${todayThailand}&status=eq.open&class_id=in.(${ids.join(',')})&branch_id=in.(${bids.join(',')})&select=id,branch_id,display_name,session_date,start_time,end_time,classes(name)&order=start_time.asc`) : [];
+        const sessions=bids.length ? await db(`class_sessions?session_date=eq.${todayThailand}&status=eq.open&branch_id=in.(${bids.join(',')})&select=id,branch_id,display_name,session_date,start_time,end_time,classes(name)&order=start_time.asc`) : [];
         const clock=new Date(Date.now()+7*3600000).toISOString().slice(11,19);
-        const canBook=x=>Boolean(eligible && x.session_date>=m.membership_start_date && x.session_date<=m.membership_expiry_date && String(x.start_time).slice(0,8)>clock && !/private/i.test((x.display_name||'')+' '+(x.classes?.name||'')));
+        const canBook=x=>Boolean(eligible && x.session_date>=m.membership_start_date && x.session_date<=m.membership_expiry_date && String(x.start_time).slice(0,8)>clock);
         if(mode==='booking_list') return json({success:true,branches,sessions:sessions.filter(x=>canBook(x)||booked.has(String(x.id))).map(x=>({...x,booked:booked.has(String(x.id)),canBook:canBook(x)}))});
         const session=sessions.find(x=>Number(x.id)===sid);
         if(!session||!canBook(session)) return json({error:'ไม่สามารถจองคลาสนี้ได้'},403);
