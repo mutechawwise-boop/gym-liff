@@ -752,7 +752,7 @@
   <div id="privateRegistrationQuote" hidden style="border:1px solid #ddd;padding:18px;border-radius:12px;margin:16px 0">
 <h3>กำหนดราคา Private</h3><p id="prStatus"></p><p id="prNote"></p>
 <div class="pr-grid"><label>ราคา (บาท)<input id="prAmount" type="number" min="0.01" step="0.01"></label><label id="prSessionsLabel">จำนวนครั้ง<input id="prSessions" type="number" min="1"></label><label>วันเริ่มต้น<input id="prStart" type="date"></label><label>วันหมดอายุ<input id="prEnd" type="date"></label></div>
-<label>เงื่อนไขเพิ่มเติม<textarea id="prTerms" maxlength="1000" rows="3"></textarea></label><button type="button" id="prSend">ส่งแจ้งยอดผ่าน LINE</button><p id="prMessage"></p><p>ยังไม่เปิดรับชำระเงินในขั้นนี้</p></div>
+<label>เงื่อนไขเพิ่มเติม<textarea id="prTerms" maxlength="1000" rows="3"></textarea></label><button type="button" id="prSend">ส่งแจ้งยอดผ่าน LINE</button><p id="prMessage"></p><p>อนุมัติสมาชิกยังไม่เปิดในขั้นนี้</p></div>
 <div id="registrationApprovalFields">
   <h3>กำหนดสิทธิ์สมาชิก</h3>
 <label for="approvalMemberGroup">
@@ -1930,9 +1930,10 @@ registrationList.onclick = (event) => {
       document.getElementById("registrationApprovalFields").hidden = !isPending || privatePlan;
       const el=id=>document.getElementById(id);
       el("privateRegistrationQuote").hidden=!(isPending&&privatePlan);
-      el("prStatus").textContent=(registration.membership_plan==="private_session"?"Private รายครั้ง":"Private รายเดือน")+" · "+(registration.private_request_status==="awaiting_payment"?"แจ้งยอดแล้ว":"รอแจ้งยอด");
+      el("prStatus").textContent=(registration.membership_plan==="private_session"?"Private รายครั้ง":"Private รายเดือน")+" · "+(registration.private_request_status==="pending_review"?"รอตรวจสอบสลิป":registration.private_request_status==="awaiting_payment"?"แจ้งยอดแล้ว":"รอแจ้งยอด");
       el("prNote").textContent=registration.private_request_note||"ไม่มีรายละเอียดเพิ่มเติม";
       el("prAmount").value=registration.private_quote_amount??"";el("prSessions").value=registration.private_quote_sessions??"";el("prSessionsLabel").hidden=registration.membership_plan!=="private_session";el("prStart").value=registration.private_quote_start||"";el("prEnd").value=registration.private_quote_end||"";el("prTerms").value=registration.private_quote_terms||"";el("prMessage").textContent="";
+      el("prSend").hidden=registration.private_request_status==="pending_review";
       el("prSend").onclick=async()=>{const btn=el("prSend");btn.disabled=true;try{const r=await fetch("/api/create-member",{method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:"owner_private_registration_quote",registrationId:registration.id,amount:el("prAmount").value,sessions:el("prSessions").value,start:el("prStart").value,end:el("prEnd").value,terms:el("prTerms").value})});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||"ส่งไม่สำเร็จ");el("prMessage").textContent="ส่งแจ้งยอดสำเร็จ";el("prStatus").textContent="แจ้งยอดแล้ว";}catch(e){el("prMessage").textContent=e.message;}finally{btn.disabled=false;}};
       document.getElementById("rejectionReason").value = "";
              const field = (label, value, fallback = "-") => `<div class="reg-detail-field"><span class="reg-detail-label">${label}</span><span class="reg-detail-value">${escapeRegistration(value === null || value === undefined || value === "" ? fallback : value)}</span></div>`;
