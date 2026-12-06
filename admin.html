@@ -2120,13 +2120,14 @@ function renderEmptySession() {
       const status = String(member.member_status || "").trim().toLowerCase();
       if (status !== "active") return false;
 
+      const start = String(member.membership_start_date || "").slice(0, 10);
+      if (start && start > thailandDateValue()) return false;
       const expiry = String(member.membership_expiry_date || "").slice(0, 10);
       if (expiry && /^\d{4}-\d{2}-\d{2}$/.test(expiry) &&
           expiry < thailandDateValue()) return false;
 
       const plan = String(member.membership_plan || "").trim().toLowerCase();
-      if (plan.startsWith("class_pass_") && member.remaining_sessions != null &&
-          member.remaining_sessions !== "" && Number(member.remaining_sessions) <= 0) {
+      if ((plan.startsWith("class_pass_") || plan === "drop_in" || plan === "private_session") && Number(member.remaining_sessions || 0) <= 0) {
         return false;
       }
       return true;
@@ -2149,15 +2150,7 @@ function renderEmptySession() {
 
       const classMembers = (state.overview.members || []).filter(
         (member) => {
-          const enrollments = Array.isArray(member.member_classes)
-            ? member.member_classes
-            : [];
-
-          return isEligibleForCoachCheckin(member) && enrollments.some(
-            (enrollment) =>
-              Number(enrollment.class_id) === classId &&
-              enrollment.status === "active"
-          );
+          return isEligibleForCoachCheckin(member);
         }
       );
 
