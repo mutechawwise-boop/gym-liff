@@ -1139,6 +1139,7 @@ if (isOwner) {
         "payment_method",
         "payment_status",
         "registration_status",
+        "private_request_status","private_request_note","private_quote_amount","private_quote_sessions","private_quote_start","private_quote_end","private_quote_terms","private_quote_sent_at",
         "slip_url",
         "payment_amount",
         "member_id",
