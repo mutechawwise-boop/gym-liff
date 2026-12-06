@@ -726,11 +726,20 @@
     </span>
   </div>
 
-  <div class="registration-tabs" aria-label="สถานะคำขอ">
-    <button type="button" data-registration-tab="pending" aria-pressed="true">รอตรวจสอบ<strong id="regPendingTotal">-</strong></button>
-    <button type="button" data-registration-tab="approved" aria-pressed="false">อนุมัติแล้ว<strong id="regApprovedTotal">-</strong></button>
-    <button type="button" data-registration-tab="rejected" aria-pressed="false">ปฏิเสธแล้ว<strong id="regRejectedTotal">-</strong></button>
+  <div class="renew-tabs" role="group" aria-label="หน้าสมัครสมาชิก">
+    <button type="button" data-reg-section="request" aria-selected="true">คำขอสมัครสมาชิก</button>
+    <button type="button" data-reg-section="payment" aria-selected="false">ตรวจสอบการชำระเงิน</button>
   </div>
+  <div class="registration-tabs" id="regRequestTabs" aria-label="สถานะคำขอ" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    <button type="button" data-registration-tab="quote">รอแจ้งยอด<strong id="regQuoteTotal">-</strong></button>
+    <button type="button" data-registration-tab="waiting">รอชำระเงิน<strong id="regWaitingTotal">-</strong></button>
+  </div>
+  <div class="registration-tabs" id="regPaymentTabs" aria-label="สถานะการชำระเงิน" hidden>
+    <button type="button" data-registration-tab="pending">รอตรวจสอบ<strong id="regPendingTotal">-</strong></button>
+    <button type="button" data-registration-tab="approved">อนุมัติแล้ว<strong id="regApprovedTotal">-</strong></button>
+    <button type="button" data-registration-tab="rejected">ปฏิเสธแล้ว<strong id="regRejectedTotal">-</strong></button>
+  </div>
+  <style>#memberRegistrations [hidden]{display:none!important}</style>
   <label for="registrationSearch">ค้นหาคำขอ</label>
   <input id="registrationSearch" type="search" placeholder="ชื่อจริง ชื่อเล่น หรือเบอร์โทร">
   <p id="registrationNotice" role="status"></p>
@@ -1457,6 +1466,7 @@ function setupMemberDrilldown(
 
 }
 let registrationTab = "pending";
+let registrationSection = "request";
 let registrationBusy = false;
 function escapeRegistration(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1619,32 +1629,43 @@ const registrationList =
 pendingCount.textContent =
   `${data.pendingRegistrationCount ?? 0} รายการ`;
 
+const isPrivateRegistration = r => ["private_session","private_monthly"].includes(r.membership_plan);
+const pendingRows = data.pendingRegistrations || [];
+const registrationBucket = r => !isPrivateRegistration(r) ? "pending" : r.private_request_status === "pending_review" ? "pending" : ["awaiting_payment","payment_rejected"].includes(r.private_request_status) ? "waiting" : "quote";
 const registrationGroups = {
-  pending: data.pendingRegistrations || [],
+  quote: pendingRows.filter(r=>registrationBucket(r)==="quote"),
+  waiting: pendingRows.filter(r=>registrationBucket(r)==="waiting"),
+  pending: pendingRows.filter(r=>registrationBucket(r)==="pending"),
   approved: data.approvedRegistrations || [],
   rejected: data.rejectedRegistrations || []
 };
-const registrationLabels = {pending:"รอตรวจสอบ",approved:"อนุมัติแล้ว",rejected:"ปฏิเสธแล้ว"};
-for (const [status, id] of Object.entries({pending:"regPendingTotal",approved:"regApprovedTotal",rejected:"regRejectedTotal"})) {
-  document.getElementById(id).textContent = registrationGroups[status].length;
-}
+const registrationLabels = {quote:"รอแจ้งยอด",waiting:"รอชำระเงิน",pending:"รอตรวจสอบ",approved:"อนุมัติแล้ว",rejected:"ปฏิเสธแล้ว"};
+const regPlanLabel = p => ({private_session:"Private รายครั้ง",private_monthly:"Private รายเดือน",drop_in:"Drop In",adult_monthly:"Adult Monthly",kids_monthly:"Kids Monthly",class_pass_4:"Class Pass 4 ครั้ง",class_pass_8:"Class Pass 8 ครั้ง",class_pass_12:"Class Pass 12 ครั้ง"})[p] || p || "-";
+const regOpen = ["quote","waiting","pending"];
+if(registrationSection==="request"&&! ["quote","waiting"].includes(registrationTab)) registrationTab=registrationGroups.quote.length?"quote":"waiting";
+if(registrationSection==="payment"&&! ["pending","approved","rejected"].includes(registrationTab)) registrationTab="pending";
+function updateRegCounts(){for (const [status,id] of Object.entries({quote:"regQuoteTotal",waiting:"regWaitingTotal",pending:"regPendingTotal",approved:"regApprovedTotal",rejected:"regRejectedTotal"})) document.getElementById(id).textContent=registrationGroups[status].length;}
+updateRegCounts();
 const registrationSearch = document.getElementById("registrationSearch");
 function renderRegistrationList() {
   document.getElementById("registrationDetail").style.display = "none";
+  document.getElementById("regRequestTabs").hidden=registrationSection!=="request";
+  document.getElementById("regPaymentTabs").hidden=registrationSection!=="payment";
+  document.querySelectorAll("[data-reg-section]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.regSection===registrationSection)));
   const query = registrationSearch.value.trim().toLowerCase();
   const rows = registrationGroups[registrationTab].filter(r => [r.first_name,r.last_name,r.nickname,r.phone,r.line_display_name,[r.first_name,r.last_name].filter(Boolean).join(" ")].some(v => String(v || "").toLowerCase().includes(query)));
   document.querySelectorAll("[data-registration-tab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.registrationTab === registrationTab)));
   registrationList.className = rows.length ? "" : "empty-state";
   if (!rows.length) {
     registrationList.innerHTML = '<div class="empty-state">ไม่พบคำขอในรายการนี้</div>';
-  } else if (registrationTab === "pending") {
+  } else if (regOpen.includes(registrationTab)) {
     registrationList.innerHTML = rows.map(r => `
       <article class="registration-pending-card">
         <h3>${escapeRegistration([r.first_name,r.last_name].filter(Boolean).join(" ") || r.line_display_name || "ไม่ระบุชื่อ")}</h3>
-        <span class="reg-status reg-status-pending">รอตรวจสอบ</span>
+        <span class="reg-status reg-status-pending">${registrationLabels[registrationTab]}</span>
         <div class="registration-pending-meta">
           <span>ชื่อเล่น: ${escapeRegistration(r.nickname || "-")}</span>
-          <span>แพ็กเกจ: ${escapeRegistration(r.membership_plan || "-")}</span>
+          <span>แพ็กเกจ: ${escapeRegistration(regPlanLabel(r.membership_plan))}</span>
           <span>วันที่สมัคร: ${registrationDate(r.created_at)}</span>
         </div>
         <button type="button" class="view-registration-button" data-registration-id="${escapeRegistration(r.id)}">ตรวจสอบรายละเอียด</button>
@@ -1656,7 +1677,7 @@ function renderRegistrationList() {
       <thead><tr><th>ชื่อผู้สมัคร</th><th>แพ็กเกจ</th><th>${dateLabel}</th><th>สถานะ</th><th>รายละเอียด</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
         <td><span class="reg-person">${escapeRegistration([r.first_name,r.last_name].filter(Boolean).join(" ") || r.line_display_name || "ไม่ระบุชื่อ")}</span><span class="reg-sub">ชื่อเล่น: ${escapeRegistration(r.nickname || "-")}</span></td>
-        <td>${escapeRegistration(r.membership_plan || "-")}</td>
+        <td>${escapeRegistration(regPlanLabel(r.membership_plan))}</td>
         <td>${registrationDate(registrationTab === "approved" ? r.approved_at : r.rejected_at)}</td>
         <td><span class="reg-status ${statusClass}">${registrationLabels[registrationTab]}</span></td>
         <td><button type="button" class="view-registration-button" data-registration-id="${escapeRegistration(r.id)}">ดูรายละเอียด</button></td>
@@ -1664,6 +1685,7 @@ function renderRegistrationList() {
   }
 }
 document.querySelectorAll("[data-registration-tab]").forEach(b => b.onclick = () => { if (registrationBusy) return; registrationTab = b.dataset.registrationTab; renderRegistrationList(); });
+document.querySelectorAll("[data-reg-section]").forEach(b=>b.onclick=()=>{if(registrationBusy)return;registrationSection=b.dataset.regSection;registrationTab=registrationSection==="request"?(registrationGroups.quote.length?"quote":"waiting"):"pending";renderRegistrationList();});
 registrationSearch.oninput = () => { if (!registrationBusy) renderRegistrationList(); };
 renderRegistrationList();
 const pendingRenewalCount =
@@ -1934,11 +1956,11 @@ registrationList.onclick = (event) => {
       el("prNote").textContent=registration.private_request_note||"ไม่มีรายละเอียดเพิ่มเติม";
       el("prAmount").value=registration.private_quote_amount??"";el("prSessions").value=registration.private_quote_sessions??"";el("prSessionsLabel").hidden=registration.membership_plan!=="private_session";el("prStart").value=registration.private_quote_start||"";el("prEnd").value=registration.private_quote_end||"";el("prTerms").value=registration.private_quote_terms||"";el("prMessage").textContent="";
       el("prSend").hidden=registration.private_request_status==="pending_review";
-      el("prSend").onclick=async()=>{const btn=el("prSend");btn.disabled=true;try{const r=await fetch("/api/create-member",{method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:"owner_private_registration_quote",registrationId:registration.id,amount:el("prAmount").value,sessions:el("prSessions").value,start:el("prStart").value,end:el("prEnd").value,terms:el("prTerms").value})});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||"ส่งไม่สำเร็จ");el("prMessage").textContent="ส่งแจ้งยอดสำเร็จ";el("prStatus").textContent="แจ้งยอดแล้ว";}catch(e){el("prMessage").textContent=e.message;}finally{btn.disabled=false;}};
+      el("prSend").onclick=async()=>{const btn=el("prSend");btn.disabled=true;try{const r=await fetch("/api/create-member",{method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:"owner_private_registration_quote",registrationId:registration.id,amount:el("prAmount").value,sessions:el("prSessions").value,start:el("prStart").value,end:el("prEnd").value,terms:el("prTerms").value})});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||"ส่งไม่สำเร็จ");el("prMessage").textContent="ส่งแจ้งยอดสำเร็จ";el("prStatus").textContent="แจ้งยอดแล้ว";registrationSection="request";registrationTab="waiting";await loadOwnerDashboard();}catch(e){el("prMessage").textContent=e.message;}finally{btn.disabled=false;}};
       document.getElementById("rejectionReason").value = "";
              const field = (label, value, fallback = "-") => `<div class="reg-detail-field"><span class="reg-detail-label">${label}</span><span class="reg-detail-value">${escapeRegistration(value === null || value === undefined || value === "" ? fallback : value)}</span></div>`;
        const section = (title, fields) => `<section class="reg-detail-section"><h4>${title}</h4><div class="reg-detail-grid">${fields.join("")}</div></section>`;
-       const statusText = registrationLabels[registration.registration_status] || "-";
+       const statusText = registrationLabels[isPending?registrationBucket(registration):registration.registration_status] || "-";
        const statusClass = registration.registration_status === "approved" ? "reg-status-approved" : registration.registration_status === "rejected" ? "reg-status-rejected" : "reg-status-pending";
        const actionDate = registration.registration_status === "approved" ? registration.approved_at : registration.rejected_at;
        const actor = registration.registration_status === "approved" ? registration.approved_by : registration.rejected_by;
@@ -2171,7 +2193,7 @@ beltAwardedDate:
       registrationDetail.style.display =
         "none";
 
-      registrationTab = "approved";
+      registrationSection = "payment"; registrationTab = "approved";
       registrationSearch.value = "";
       document.getElementById("registrationNotice").textContent = "อนุมัติสมาชิกเรียบร้อยแล้ว";
       await loadOwnerDashboard();
@@ -2215,7 +2237,7 @@ rejectButton.onclick = async () => {
     const result = await response.json();
     if (!response.ok || !result.success) throw new Error(result.error || "ปฏิเสธคำขอไม่สำเร็จ");
     registrationDetail.style.display = "none";
-    registrationTab = "rejected";
+    registrationSection = "payment"; registrationTab = "rejected";
     registrationSearch.value = "";
     document.getElementById("registrationNotice").textContent = "ปฏิเสธคำขอเรียบร้อยแล้ว";
     try { await loadOwnerDashboard(); } catch { document.getElementById("registrationNotice").textContent = "ปฏิเสธสำเร็จ แต่โหลดรายการใหม่ไม่ได้ กรุณารีเฟรชหน้า"; }
