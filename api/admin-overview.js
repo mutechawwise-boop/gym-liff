@@ -184,7 +184,7 @@ try {
     `phone,` +
     `member_status,` +
      `membership_plan,` +
-     `membership_expiry_date,` +
+     `membership_start_date,membership_expiry_date,` +
      `remaining_sessions,` +
     `is_guest,` +
     `member_classes(class_id,status)` +
