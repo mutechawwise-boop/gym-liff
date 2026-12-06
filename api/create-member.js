@@ -199,7 +199,7 @@ const MEMBERSHIP_PRICES = {
     class_pass_12: 2500,
     adult_monthly: 2900,
     kids_monthly: 2900,
-    private: null
+    private: null, private_session: null, private_monthly: null
   },
 
   foreigner: {
@@ -207,7 +207,7 @@ const MEMBERSHIP_PRICES = {
     class_pass_12: 3000,
     adult_monthly: 3500,
     kids_monthly: 3500,
-    private: null
+    private: null, private_session: null, private_monthly: null
   }
 };
 
@@ -245,6 +245,8 @@ if (
   );
 }
 
+const isPrivateRequest = ["private_session", "private_monthly"].includes(membershipPlan);
+if (isPrivateRequest && paymentMethod) return json({error:"Private registration does not accept payment before quotation"},400);
 const paymentAmount =
   nationalityPrices[membershipPlan];
 if (paymentMethod === "transfer") {
@@ -275,7 +277,7 @@ if (paymentMethod === "transfer") {
     );
   }
 
-  if (!["cash", "transfer"].includes(paymentMethod)) {
+  if (!isPrivateRequest && !["cash", "transfer"].includes(paymentMethod)) {
     return json(
       { error: "วิธีชำระเงินไม่ถูกต้อง" },
       400
@@ -555,7 +557,8 @@ if (paymentMethod === "transfer") {
         emergency_contact_phone:
           emergencyContactPhone || null,
         membership_plan: membershipPlan,
-        payment_method: paymentMethod,
+        payment_method: isPrivateRequest ? null : paymentMethod,
+        ...(isPrivateRequest ? {private_request_status:"pending_quote",private_request_note:String(body.privateRequestNote||"").trim().slice(0,1000),preferred_language:body.preferredLanguage==="en"?"en":"th"}:{}),
         payment_status: "pending",
         registration_status: "pending",
         payment_amount: paymentAmount,
@@ -899,6 +902,7 @@ if (!beltRows.length) {
       registration.membership_plan || ""
     ).trim();
 
+  if (["private_session","private_monthly"].includes(membershipPlan)) return json({error:"Private registration requires quotation and payment review before approval"},409);
   const isClassPass =
   membershipPlan.startsWith(
     "class_pass_"
