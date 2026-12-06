@@ -82,7 +82,7 @@ const mode = String(
   body.mode || "admin_create"
 ).trim();
 
-if (mode !== "line_register") {
+if (!["line_register","private_registration_payment"].includes(mode)) {
   const accessKey =
     request.headers.get("x-admin-key");
 
@@ -122,6 +122,29 @@ if (mode !== "line_register") {
     }
   }
 }
+  if (mode === "private_registration_payment") {
+    const profile=await verifyLineIdToken(String(body.idToken||""),process.env.LINE_CHANNEL_ID);
+    const id=Number(body.registrationId);
+    const headers={apikey:supabaseSecretKey,Authorization:`Bearer ${supabaseSecretKey}`,"Content-Type":"application/json",Prefer:"return=representation"};
+    const base=`${supabaseUrl}/rest/v1/member_registration?line_user_id=eq.${encodeURIComponent(profile.userId)}&registration_status=eq.pending&membership_plan=in.(private_session,private_monthly)&private_request_status=in.(awaiting_payment,pending_review)`;
+    const r=await fetch(base+"&select=id,membership_plan,private_request_status,private_quote_amount,private_quote_sessions,private_quote_start,private_quote_end,private_quote_terms,private_quote_sent_at,preferred_language&order=id.desc&limit=2",{headers});
+    if(!r.ok)return json({error:"lookup_failed"},502);
+    const rows=await r.json(); const q=Number.isSafeInteger(id)&&id>0?rows.find(x=>x.id===id):rows.length===1?rows[0]:null;
+    if(!q)return json({error:"quote_not_found"},404);
+    if(body.action==="get")return json({success:true,quote:q});
+    if(body.action!=="submit"||q.private_request_status!=="awaiting_payment"||!q.private_quote_sent_at||body.version!==q.private_quote_sent_at||Number(q.private_quote_amount)<=0)return json({error:"quote_changed"},409);
+    const mime=String(body.mime||""), data=String(body.data||"");
+    if(!["image/jpeg","image/png"].includes(mime)||!data||data.length>1400000)return json({error:"invalid_slip"},400);
+    let bytes;try{bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));}catch{return json({error:"invalid_slip"},400);}
+    if(!bytes.length||bytes.length>1048576||!(mime==="image/jpeg"?bytes[0]===255&&bytes[1]===216:bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71))return json({error:"invalid_slip"},400);
+    const key=`${profile.userId.replace(/[^a-zA-Z0-9_-]/g,"_")}/private-registration-${q.id}-${crypto.randomUUID()}.${mime==="image/png"?"png":"jpg"}`;
+    const upload=await fetch(`${supabaseUrl}/storage/v1/object/payment-slips/${key}`,{method:"POST",headers:{...headers,"Content-Type":mime,"x-upsert":"false"},body:bytes});
+    if(!upload.ok)return json({error:"upload_failed"},502);
+    const now=new Date().toISOString();
+    const saved=await fetch(base+`&id=eq.${q.id}&private_request_status=eq.awaiting_payment&private_quote_sent_at=eq.${encodeURIComponent(q.private_quote_sent_at)}`,{method:"PATCH",headers,body:JSON.stringify({slip_url:key,slip_uploaded_at:now,private_payment_submitted_at:now,private_request_status:"pending_review",payment_method:"transfer",payment_amount:q.private_quote_amount})});
+    if(!saved.ok||!(await saved.json()).length)return json({error:"submit_failed"},409);
+    return json({success:true});
+  }
   if (mode === "line_register") {
   const lineChannelId = process.env.LINE_CHANNEL_ID;
 
@@ -610,6 +633,7 @@ if (mode === "owner_private_registration_quote") {
   const q=(await r.json())[0];if(!q||!["pending_quote","awaiting_payment"].includes(q.private_request_status)||!q.line_user_id)return json({error:"คำขอไม่พร้อมแจ้งยอด"},409);
   const sessions=q.membership_plan==="private_session"?Number(body.sessions):null;
   if(sessions!==null&&(!Number.isSafeInteger(sessions)||sessions<1||sessions>10000))return json({error:"จำนวนครั้งไม่ถูกต้อง"},400);
+  if(q.private_request_status==="awaiting_payment"&&(Number(q.private_quote_amount)!==amount||q.private_quote_sessions!==sessions||q.private_quote_start!==start||q.private_quote_end!==end||String(q.private_quote_terms||"")!==terms))return json({error:"แจ้งยอดแล้ว ไม่สามารถเปลี่ยนราคาในขั้นนี้"},409);
   const patch={private_quote_amount:amount,private_quote_sessions:sessions,private_quote_start:start,private_quote_end:end,private_quote_terms:terms};
   const saved=await fetch(path+`&private_request_status=eq.${q.private_request_status}`,{method:"PATCH",headers,body:JSON.stringify(patch)});
   if(!saved.ok||!(await saved.json()).length)return json({error:"บันทึกยอดไม่สำเร็จ"},409);
@@ -617,7 +641,7 @@ if (mode === "owner_private_registration_quote") {
   const plan=q.membership_plan==="private_session"?(en?"Private Class Pass":"Private รายครั้ง"):(en?"Private Monthly":"Private รายเดือน");
   const txt=(text,extra={})=>({type:"text",text:String(text),wrap:true,...extra});
   const row=(label,value)=>({type:"box",layout:"horizontal",spacing:"sm",contents:[txt(label,{color:"#666666",size:"sm",flex:4}),txt(value,{align:"end",size:"sm",weight:"bold",flex:6})]});
-  const flex={type:"flex",altText:en?"GAMBIT membership quotation":"GAMBIT แจ้งยอดสมัครสมาชิก",contents:{type:"bubble",header:{type:"box",layout:"vertical",backgroundColor:"#171717",contents:[txt("GAMBIT JIUJITSU",{color:"#FFFFFF",weight:"bold",size:"xl"}),txt(en?"Membership quotation":"แจ้งยอดสมัครสมาชิก",{color:"#FFFFFF",size:"sm"})]},body:{type:"box",layout:"vertical",spacing:"md",contents:[txt(plan,{weight:"bold",size:"xl"}),txt(en?"Amount due":"ยอดที่ต้องชำระ",{color:"#666666",size:"sm"}),txt(`${amount.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} THB`,{weight:"bold",size:"xxl",color:"#15803D"}),{type:"separator"},row(en?"Sessions":"จำนวนครั้ง",sessions===null?(en?"Unlimited":"ไม่จำกัด"):String(sessions)),row(en?"Start date":"วันเริ่มต้น",start),row(en?"Expiry date":"วันหมดอายุ",end),...(terms?[txt(terms,{size:"sm"})]:[]),txt(en?"Payment is not open yet. Please do not pay.":"ยังไม่เปิดรับชำระเงิน กรุณาอย่าเพิ่งชำระ",{size:"sm",color:"#991B1B"})]},footer:{type:"box",layout:"vertical",contents:[{type:"button",style:"primary",color:"#171717",action:{type:"uri",label:en?"Payment status":"สถานะการชำระเงิน",uri:"https://gym-liff.vercel.app/private-registration-payment.html?lang="+(en?"en":"th")}}]}}};
+  const flex={type:"flex",altText:en?"GAMBIT membership quotation":"GAMBIT แจ้งยอดสมัครสมาชิก",contents:{type:"bubble",header:{type:"box",layout:"vertical",backgroundColor:"#171717",contents:[txt("GAMBIT JIUJITSU",{color:"#FFFFFF",weight:"bold",size:"xl"}),txt(en?"Membership quotation":"แจ้งยอดสมัครสมาชิก",{color:"#FFFFFF",size:"sm"})]},body:{type:"box",layout:"vertical",spacing:"md",contents:[txt(plan,{weight:"bold",size:"xl"}),txt(en?"Amount due":"ยอดที่ต้องชำระ",{color:"#666666",size:"sm"}),txt(`${amount.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} THB`,{weight:"bold",size:"xxl",color:"#15803D"}),{type:"separator"},row(en?"Sessions":"จำนวนครั้ง",sessions===null?(en?"Unlimited":"ไม่จำกัด"):String(sessions)),row(en?"Start date":"วันเริ่มต้น",start),row(en?"Expiry date":"วันหมดอายุ",end),...(terms?[txt(terms,{size:"sm"})]:[]),txt(en?"Upload a transfer slip for review. Membership activates after approval.":"ส่งสลิปเพื่อรอตรวจสอบและอนุมัติสมาชิก",{size:"sm",color:"#991B1B"})]},footer:{type:"box",layout:"vertical",contents:[{type:"button",style:"primary",color:"#171717",action:{type:"uri",label:en?"Pay and upload slip":"ชำระเงินและแนบสลิป",uri:"https://gym-liff.vercel.app/private-registration-payment.html?lang="+(en?"en":"th")+"&id="+id}}]}}};
   try{const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)throw Error("LINE token missing");const sent=await fetch("https://api.line.me/v2/bot/message/push",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({to:q.line_user_id,messages:[flex]})});if(!sent.ok)throw Error("LINE push failed");}catch(e){return json({error:"บันทึกยอดแล้ว แต่ส่ง LINE ไม่สำเร็จ กรุณาส่งซ้ำ"},502);}
   const done=await fetch(path+`&private_request_status=eq.${q.private_request_status}`,{method:"PATCH",headers,body:JSON.stringify({private_quote_sent_at:new Date().toISOString(),private_request_status:"awaiting_payment"})});
   if(!done.ok||!(await done.json()).length)return json({error:"ส่ง LINE แล้ว แต่บันทึกสถานะไม่สำเร็จ"},502);
