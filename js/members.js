@@ -376,8 +376,7 @@ function renderMembers() {
             <td>
               <div class="member-name">
                 ${
-                  member.nickname ||
-                  member.display_name ||
+                  member.nickname?.trim() || member.full_name?.trim() ||
                   "สมาชิก"
                 }
               </div>
@@ -779,8 +778,7 @@ function openMemberDetail(member) {
 
 
   memberDetailName.textContent =
-    member.nickname ||
-    member.display_name ||
+    member.nickname?.trim() || member.full_name?.trim() ||
     "สมาชิก";
 
   memberDetailCode.textContent =
@@ -1667,7 +1665,7 @@ deleteMemberButton?.addEventListener("click", async () => {
   const member = members.find(item => Number(item.id) === selectedMemberId);
   if (!member) return;
   const code = getMemberCode(member);
-  const name = member.nickname || member.display_name || code;
+  const name = member.nickname?.trim() || member.full_name?.trim() || code;
   if (!window.confirm(`ลบสมาชิก ${name} (${code}) ถาวร?\nการดำเนินการนี้ย้อนกลับไม่ได้`)) return;
   const typed = window.prompt(`เพื่อยืนยัน พิมพ์รหัสสมาชิก ${code} ให้ตรงทุกตัว`);
   if (typed !== code) { deleteMemberMessage.textContent = "ยกเลิก: รหัสยืนยันไม่ตรง"; return; }
