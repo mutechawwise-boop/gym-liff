@@ -861,7 +861,7 @@ if (isOwner) {
     // รายรับจากการต่ออายุ
     supabase.request(
   "membership_transactions" +
-    "?payment_status=eq.paid" +
+    "?payment_status=eq.paid&transaction_type=eq.renewal" +
     "&select=id,member_id,amount,payment_method,approved_at,membership_plan,slip_url,members(display_name,nickname)"
 ),
     // รายรับจากการสมัครสมาชิกใหม่
