@@ -92,7 +92,7 @@ if (!["line_register","private_registration_payment"].includes(mode)) {
   const ownerKey =
     process.env.OWNER_KEY;
 
-  if (["owner_approve_registration", "owner_reject_registration", "owner_private_registration_quote"].includes(mode)) {
+  if (["owner_approve_registration", "owner_reject_registration", "owner_private_registration_quote", "owner_approve_private_registration"].includes(mode)) {
     if (
       !ownerKey ||
       !accessKey ||
@@ -725,6 +725,34 @@ if (mode === "owner_reject_registration") {
   });
 }
 
+if (mode === "owner_approve_private_registration") {
+  const id = Number(body.registrationId), belt = Number(body.beltLevelId), stripes = Number(body.stripeCount);
+  const group = String(body.memberGroup || ""), date = String(body.beltAwardedDate || ""), note = String(body.ownerNote || "").trim();
+  if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(belt) || belt < 1 || body.stripeCount == null || body.stripeCount === "" || !Number.isInteger(stripes) || stripes < 0 || stripes > 4 || !["adult","kids"].includes(group) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || note.length > 1000 || body.confirmPayment !== true) return json({error:"กรุณาตรวจสอบข้อมูลสมาชิกและยืนยันรับเงิน"},400);
+  const headers = {apikey:supabaseSecretKey, Authorization:`Bearer ${supabaseSecretKey}`, "Content-Type":"application/json"};
+  const base = `${supabaseUrl}/rest/v1/`;
+  const b = await fetch(base+`belt_levels?id=eq.${belt}&active=eq.true&select=id`,{headers});
+  if (!b.ok || !(await b.json()).length) return json({error:"ระดับสายไม่ถูกต้อง"},400);
+  const r = await fetch(base+`member_registration?id=eq.${id}&select=line_user_id,preferred_language`,{headers});
+  if (!r.ok) return json({error:"โหลดคำขอไม่สำเร็จ"},502);
+  const reg = (await r.json())[0];
+  if (!reg) return json({error:"ไม่พบคำขอ"},404);
+  const rpc = await fetch(base+"rpc/gym_approve_private_registration",{method:"POST",headers,body:JSON.stringify({p_registration_id:id,p_member_group:group,p_belt_level_id:belt,p_stripe_count:stripes,p_awarded_date:date,p_owner_note:note||null})});
+  if (!rpc.ok) { const detail = await rpc.json().catch(()=>({})); console.error("Private approval failed",detail); return json({error:"อนุมัติไม่สำเร็จ",details:detail.message||"Database error"},409); }
+  const result = await rpc.json();
+  let lineNotification = {status:"not_sent"};
+  if (!result.already_approved) {
+    try {
+      const mr = await fetch(base+`members?id=eq.${Number(result.member_id)}&select=*`,{headers});
+      if (!mr.ok) throw new Error("Member lookup failed");
+      const member = (await mr.json())[0];
+      if (!member) throw new Error("Member missing");
+      await pushMemberCard(reg.line_user_id,member,reg.preferred_language === "en" ? "Membership approved" : "สมัครสมาชิกเรียบร้อยแล้ว");
+      lineNotification = {status:"sent"};
+    } catch(e) { console.error("Private approval LINE failed",e); lineNotification={status:"failed"}; }
+  }
+  return json({success:true,...result,lineNotification});
+}
 if (mode === "owner_approve_registration") {
   const registrationId =
     Number(body.registrationId);
