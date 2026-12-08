@@ -92,7 +92,7 @@ if (!["line_register","private_registration_payment"].includes(mode)) {
   const ownerKey =
     process.env.OWNER_KEY;
 
-  if (["owner_approve_registration", "owner_reject_registration", "owner_private_registration_quote", "owner_approve_private_registration"].includes(mode)) {
+  if (["owner_approve_registration", "owner_reject_registration", "owner_delete_registration", "owner_private_registration_quote", "owner_approve_private_registration"].includes(mode)) {
     if (
       !ownerKey ||
       !accessKey ||
@@ -657,7 +657,8 @@ if (mode === "owner_private_registration_quote") {
   return json({success:true});
 }
 
-if (mode === "owner_reject_registration") {
+if (["owner_reject_registration", "owner_delete_registration"].includes(mode)) {
+  const deleting = mode === "owner_delete_registration";
   const registrationId = Number(body.registrationId);
   const rejectionReason = String(body.rejectionReason || "").trim();
 
@@ -670,7 +671,7 @@ if (mode === "owner_reject_registration") {
 
   const response = await fetch(
     `${supabaseUrl}/rest/v1/member_registration` +
-      `?id=eq.${registrationId}&registration_status=eq.pending&select=id,line_user_id,registration_status,rejected_at,rejected_by,rejection_reason`,
+      `?id=eq.${registrationId}&registration_status=eq.pending&select=id,line_user_id,registration_status,rejected_at,rejected_by,rejection_reason,preferred_language`,
     {
       method: "PATCH",
       headers: {
@@ -682,7 +683,7 @@ if (mode === "owner_reject_registration") {
       body: JSON.stringify({
         registration_status: "rejected",
         rejected_at: new Date().toISOString(),
-        rejected_by: "owner",
+        rejected_by: deleting ? "owner_deleted" : "owner",
         rejection_reason: rejectionReason
       })
     }
@@ -698,16 +699,17 @@ if (mode === "owner_reject_registration") {
   // LINE delivery is best-effort: never undo a recorded rejection.
   const rejectedRegistration = rows[0];
   let lineNotification = { status: "not_sent" };
+  if (deleting) return json({success:true,registration:rejectedRegistration,lineNotification});
   if (rejectedRegistration.line_user_id) {
     try {
       await pushLineMessage(
         rejectedRegistration.line_user_id,
-        [
+        (rejectedRegistration.preferred_language === "en" ? ["Gambit Jiu-Jitsu | Membership application", "Your application was declined.", `Reason: ${rejectionReason}`, "Please submit a new application."] : [
           "Gambit Jiu-Jitsu | แจ้งผลคำขอสมัครสมาชิก",
           "ขออภัย คำขอสมัครสมาชิกของคุณยังไม่สามารถอนุมัติได้",
           `เหตุผล: ${rejectionReason}`,
-          "หากต้องการสอบถามหรือส่งข้อมูลเพิ่มเติม สามารถติดต่อผ่าน LINE นี้ได้ค่ะ"
-        ].join("\n")
+          "กรุณาสมัครใหม่ทั้งหมด หากมีข้อสงสัยติดต่อผ่าน LINE นี้ได้ค่ะ"
+        ]).join("\n")
       );
       lineNotification = { status: "sent" };
     } catch (lineError) {
