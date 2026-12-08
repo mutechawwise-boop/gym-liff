@@ -1612,6 +1612,7 @@ document.getElementById(
     "recentPaymentList"
   );
 
+const regPlanLabel = p => ({private_session:"Private รายครั้ง",private_monthly:"Private รายเดือน",drop_in:"Drop In",adult_monthly:"Adult Monthly",kids_monthly:"Kids Monthly",class_pass_4:"Class Pass 4 ครั้ง",class_pass_8:"Class Pass 8 ครั้ง",class_pass_12:"Class Pass 12 ครั้ง"})[p] || p || "-";
 const paymentRows = Array.isArray(data.paymentHistory) ? data.paymentHistory : (data.recentPayments || []);
 const renderRecentPayments = () => {
   const q = document.getElementById("recentPaymentSearch").value.trim().toLowerCase();
@@ -1644,7 +1645,6 @@ const registrationGroups = {
   rejected: ((data.rejectedRegistrations || []).filter(r=>r.rejected_by!=="owner_deleted")).filter(r=>isPrivateRegistration(r)===(registrationSection==="payment"))
 };
 const registrationLabels = {quote:"รอตรวจสอบคำขอ",waiting:"รอชำระเงิน",pending:"รอตรวจสอบ",approved:"อนุมัติแล้ว",rejected:"ปฏิเสธแล้ว"};
-const regPlanLabel = p => ({private_session:"Private รายครั้ง",private_monthly:"Private รายเดือน",drop_in:"Drop In",adult_monthly:"Adult Monthly",kids_monthly:"Kids Monthly",class_pass_4:"Class Pass 4 ครั้ง",class_pass_8:"Class Pass 8 ครั้ง",class_pass_12:"Class Pass 12 ครั้ง"})[p] || p || "-";
 const regOpen = ["quote","waiting","pending"];
 if(registrationSection==="request"&&! ["quote","approved","rejected"].includes(registrationTab)) registrationTab="quote";
 if(registrationSection==="payment"&&! ["waiting","pending","approved","rejected"].includes(registrationTab)) registrationTab="pending";
