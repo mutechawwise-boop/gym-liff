@@ -1452,9 +1452,7 @@ async function loadAdminDashboard() {
 
     function getMemberName(member) {
       return (
-        member.nickname ||
-        member.full_name ||
-        member.display_name ||
+        member.nickname?.trim() || member.full_name?.trim() ||
         "ไม่ระบุชื่อ"
       );
     }
