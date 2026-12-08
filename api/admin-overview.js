@@ -182,7 +182,7 @@ try {
     `full_name,` +
     `nickname,` +
     `phone,` +
-    `member_status,` +
+    `member_status,member_group,` +
      `membership_plan,` +
      `membership_start_date,membership_expiry_date,` +
      `remaining_sessions,` +
