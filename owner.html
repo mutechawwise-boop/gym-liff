@@ -1166,8 +1166,7 @@ function calculateMemberDaysRemaining(expiryDate) {
 function getMemberDisplayName(member) {
 
   return (
-    member.display_name ||
-    member.nickname ||
+    member.nickname?.trim() || member.full_name?.trim() ||
     "ไม่ระบุชื่อ"
   );
 
@@ -1667,7 +1666,7 @@ function renderRegistrationList() {
   } else if (regOpen.includes(registrationTab)) {
     registrationList.innerHTML = rows.map(r => `
       <article class="registration-pending-card">
-        <h3>${escapeRegistration([r.first_name,r.last_name].filter(Boolean).join(" ") || r.line_display_name || "ไม่ระบุชื่อ")}</h3>
+        <h3>${escapeRegistration(r.nickname?.trim() || [r.first_name,r.last_name].filter(Boolean).join(" ") || "ไม่ระบุชื่อ")}</h3>
         <span class="reg-status reg-status-pending">${registrationTab==="quote"&&isPrivateRegistration(r)?"รอแจ้งยอด":registrationLabels[registrationTab]}</span>
         <div class="registration-pending-meta">
           <span>ชื่อเล่น: ${escapeRegistration(r.nickname || "-")}</span>
@@ -1682,7 +1681,7 @@ function renderRegistrationList() {
     registrationList.innerHTML = `<div class="registration-history-wrap"><table class="registration-history-table">
       <thead><tr><th>ชื่อผู้สมัคร</th><th>แพ็กเกจ</th><th>${dateLabel}</th><th>สถานะ</th><th>รายละเอียด</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
-        <td><span class="reg-person">${escapeRegistration([r.first_name,r.last_name].filter(Boolean).join(" ") || r.line_display_name || "ไม่ระบุชื่อ")}</span><span class="reg-sub">ชื่อเล่น: ${escapeRegistration(r.nickname || "-")}</span></td>
+        <td><span class="reg-person">${escapeRegistration(r.nickname?.trim() || [r.first_name,r.last_name].filter(Boolean).join(" ") || "ไม่ระบุชื่อ")}</span><span class="reg-sub">ชื่อเล่น: ${escapeRegistration(r.nickname || "-")}</span></td>
         <td>${escapeRegistration(regPlanLabel(r.membership_plan))}</td>
         <td>${registrationDate(registrationTab === "approved" ? r.approved_at : r.rejected_at)}</td>
         <td><span class="reg-status ${statusClass}">${registrationLabels[registrationTab]}</span></td>
@@ -1721,8 +1720,7 @@ if (!data.pendingRenewals?.length) {
           renewal.members || {};
 
         const memberName =
-          member.display_name ||
-          member.nickname ||
+          member.nickname?.trim() || member.full_name?.trim() ||
           "ไม่ระบุชื่อ";
 
         const plan =
@@ -1982,7 +1980,7 @@ registrationList.onclick = (event) => {
        const amount = registration.payment_amount != null && registration.payment_amount !== "" && Number.isFinite(Number(registration.payment_amount))
          ? `${Number(registration.payment_amount).toLocaleString("th-TH")} บาท` : "-";
        registrationDetailContent.innerHTML = `
-         <div class="reg-detail-heading"><h4>${escapeRegistration(fullName || registration.line_display_name || "ผู้สมัคร")}</h4><span class="reg-status ${statusClass}">${statusText}</span></div>
+         <div class="reg-detail-heading"><h4>${escapeRegistration(registration.nickname?.trim() || fullName || "ผู้สมัคร")}</h4><span class="reg-status ${statusClass}">${statusText}</span></div>
          ${section("ข้อมูลคำขอและการดำเนินการ", [
            field("วันที่สมัคร", registrationDate(registration.created_at)),
            ...(!isPending ? [field("วันที่ดำเนินการ", registrationDate(actionDate)), field("ผู้ดำเนินการ", actor)] : []),
@@ -2464,7 +2462,7 @@ document.getElementById("ownerDateText").textContent =
               ul.style.cssText = "padding-left:22px;line-height:1.9";
               records.sort((a,b) => String(a.checked_in_at || "").localeCompare(String(b.checked_in_at || ""))).forEach(a => {
                 const member = members.get(String(a.member_id));
-                const name = member?.nickname || member?.full_name || member?.display_name || `สมาชิก #${a.member_id}`;
+                const name = member?.nickname?.trim() || member?.full_name?.trim() || `สมาชิก #${a.member_id}`;
                 const time = a.checked_in_at ? new Intl.DateTimeFormat("th-TH",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(a.checked_in_at)) : "-";
                 const method = checkedBy(a);
                 const li = document.createElement("li");
