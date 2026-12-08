@@ -92,7 +92,7 @@ if (!["line_register","private_registration_payment"].includes(mode)) {
   const ownerKey =
     process.env.OWNER_KEY;
 
-  if (["owner_approve_registration", "owner_reject_registration", "owner_delete_registration", "owner_private_registration_quote", "owner_approve_private_registration"].includes(mode)) {
+  if (["owner_approve_registration", "owner_reject_registration", "owner_private_registration_quote", "owner_approve_private_registration"].includes(mode)) {
     if (
       !ownerKey ||
       !accessKey ||
@@ -657,74 +657,26 @@ if (mode === "owner_private_registration_quote") {
   return json({success:true});
 }
 
-if (["owner_reject_registration", "owner_delete_registration"].includes(mode)) {
-  const deleting = mode === "owner_delete_registration";
-  const registrationId = Number(body.registrationId);
-  const rejectionReason = String(body.rejectionReason || "").trim();
-
-  if (!Number.isSafeInteger(registrationId) || registrationId <= 0) {
-    return json({ error: "Registration ID ไม่ถูกต้อง" }, 400);
+if (mode === "owner_reject_registration") {
+  const id = Number(body.registrationId);
+  const reason = String(body.rejectionReason || "").trim();
+  if (!Number.isSafeInteger(id) || id <= 0 || !reason || reason.length > 1000 || body.confirmNoPayment !== true) return json({error:"กรุณาระบุเหตุผลและยืนยันว่าไม่ได้รับเงินจริง"},400);
+  const url = `${supabaseUrl}/rest/v1/member_registration?id=eq.${id}&registration_status=eq.pending&payment_status=eq.pending&member_id=is.null`;
+  const headers = {apikey:supabaseSecretKey,Authorization:`Bearer ${supabaseSecretKey}`};
+  const lookup = await fetch(url+"&select=id,line_user_id,preferred_language",{headers});
+  if (!lookup.ok) return json({error:"ตรวจสอบคำขอไม่สำเร็จ"},502);
+  const reg = (await lookup.json())[0];
+  if (!reg) return json({error:"ไม่พบคำขอที่ปฏิเสธได้ หรือมีการอนุมัติ/ชำระเงินแล้ว"},409);
+  if (!reg.line_user_id) return json({error:"ไม่พบ LINE ของลูกค้า ยังไม่ได้ลบคำขอ"},409);
+  try {
+    await pushLineMessage(reg.line_user_id, (reg.preferred_language === "en" ? ["Gambit Jiu-Jitsu | Membership application", "Your application was declined.", `Reason: ${reason}`, "Please submit a new application."] : ["Gambit Jiu-Jitsu | แจ้งผลคำขอสมัครสมาชิก", "ขออภัย คำขอสมัครสมาชิกของคุณไม่ได้รับการอนุมัติ", `เหตุผล: ${reason}`, "กรุณาสมัครใหม่ผ่าน LINE ของทางยิม"]).join("\n"));
+  } catch (error) {
+    console.error("LINE rejection notification failed",error);
+    return json({error:"ส่ง LINE ไม่สำเร็จ ยังไม่ได้ลบคำขอ"},502);
   }
-  if (!rejectionReason || rejectionReason.length > 1000) {
-    return json({ error: "กรุณาระบุเหตุผลที่ปฏิเสธ (ไม่เกิน 1000 ตัวอักษร)" }, 400);
-  }
-
-  const response = await fetch(
-    `${supabaseUrl}/rest/v1/member_registration` +
-      `?id=eq.${registrationId}&registration_status=eq.pending&select=id,line_user_id,registration_status,rejected_at,rejected_by,rejection_reason,preferred_language`,
-    {
-      method: "PATCH",
-      headers: {
-        apikey: supabaseSecretKey,
-        Authorization: `Bearer ${supabaseSecretKey}`,
-        "Content-Type": "application/json",
-        Prefer: "return=representation"
-      },
-      body: JSON.stringify({
-        registration_status: "rejected",
-        rejected_at: new Date().toISOString(),
-        rejected_by: deleting ? "owner_deleted" : "owner",
-        rejection_reason: rejectionReason
-      })
-    }
-  );
-  if (!response.ok) {
-    console.error("Reject registration failed:", await response.text());
-    return json({ error: "ปฏิเสธคำขอไม่สำเร็จ" }, 500);
-  }
-  const rows = await response.json();
-  if (!rows.length) {
-    return json({ error: "ไม่พบคำขอที่รอตรวจสอบ หรือคำขอถูกดำเนินการแล้ว" }, 409);
-  }
-  // LINE delivery is best-effort: never undo a recorded rejection.
-  const rejectedRegistration = rows[0];
-  let lineNotification = { status: "not_sent" };
-  if (deleting) return json({success:true,registration:rejectedRegistration,lineNotification});
-  if (rejectedRegistration.line_user_id) {
-    try {
-      await pushLineMessage(
-        rejectedRegistration.line_user_id,
-        (rejectedRegistration.preferred_language === "en" ? ["Gambit Jiu-Jitsu | Membership application", "Your application was declined.", `Reason: ${rejectionReason}`, "Please submit a new application."] : [
-          "Gambit Jiu-Jitsu | แจ้งผลคำขอสมัครสมาชิก",
-          "ขออภัย คำขอสมัครสมาชิกของคุณยังไม่สามารถอนุมัติได้",
-          `เหตุผล: ${rejectionReason}`,
-          "กรุณาสมัครใหม่ทั้งหมด หากมีข้อสงสัยติดต่อผ่าน LINE นี้ได้ค่ะ"
-        ]).join("\n")
-      );
-      lineNotification = { status: "sent" };
-    } catch (lineError) {
-      console.error("LINE rejection notification failed:", lineError);
-      lineNotification = { status: "failed" };
-    }
-  } else {
-    lineNotification = { status: "no_line_user_id" };
-  }
-  return json({
-    success: true,
-    message: "ปฏิเสธคำขอเรียบร้อยแล้ว",
-    registration: rejectedRegistration,
-    lineNotification
-  });
+  const deleted = await fetch(url+"&select=id",{method:"DELETE",headers:{...headers,Prefer:"return=representation"}});
+  if (!deleted.ok || (await deleted.json()).length !== 1) return json({error:"ส่ง LINE แล้ว แต่ลบคำขอไม่สำเร็จหรือสถานะเปลี่ยน กรุณาตรวจสอบก่อนดำเนินการซ้ำ"},409);
+  return json({success:true,lineNotification:{status:"sent"}});
 }
 
 if (mode === "owner_approve_private_registration") {
