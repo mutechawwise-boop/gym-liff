@@ -305,7 +305,7 @@
 #registrationNotice {white-space:pre-wrap;color:#333;}
 #registrationApprovalFields[hidden] {display:none !important;}
 #registrationDetail #approveRegistrationButton {grid-column:1/-1;width:100%;background:#166534;color:white;padding:15px;border-radius:10px;font-weight:700;}
-#registrationManageActions {margin:16px 0;padding:14px;border:1px solid #ddd;border-radius:12px;} #registrationManageActions[hidden]{display:none!important} #registrationManageActions summary{cursor:pointer;font-weight:600} #registrationManageActions textarea{width:100%;box-sizing:border-box;margin:8px 0} .reg-manage-buttons{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0} #registrationDetail #rejectRegistrationButton{background:#fff;color:#92400e;border:1px solid #92400e} #registrationDetail #deleteRegistrationButton{background:#fff;color:#991b1b;border:1px solid #991b1b}
+#registrationManageActions {margin:16px 0;padding:14px;border:1px solid #ddd;border-radius:12px;} #registrationManageActions[hidden]{display:none!important} #registrationManageActions summary{cursor:pointer;font-weight:600} #registrationManageActions textarea{width:100%;box-sizing:border-box;margin:8px 0} .reg-manage-buttons{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0} #registrationDetail #rejectRegistrationButton{background:#fff;color:#991b1b;border:1px solid #991b1b;width:100%;border-radius:10px;padding:12px;font-weight:600} #registrationDetail #deleteRegistrationButton{background:#fff;color:#991b1b;border:1px solid #991b1b}
 
 /* Registration management: compact history + grouped detail */
 .registration-tabs button {min-height:76px;transition:background .15s,border-color .15s;}
@@ -320,6 +320,7 @@
 .registration-history-table .reg-sub {display:block;color:#6c7179;font-size:12px;margin-top:4px;}
 .reg-status {display:inline-block;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;}
 .reg-status-approved {background:#e7f6eb;color:#13753a;}
+#registrationManageActions summary{padding:10px;outline-offset:3px} #registrationManageActions textarea{border:1px solid #d1d5db;border-radius:10px;padding:12px;font:inherit} #registrationManageActions button{font:inherit;font-weight:600;padding:12px 18px;border-radius:10px;cursor:pointer;min-height:44px} #registrationManageActions button:disabled{opacity:.5;cursor:not-allowed} .reg-delete-zone{border-top:1px solid #e5e7eb;margin-top:16px;padding-top:16px} .reg-delete-zone p{font-size:14px;color:#666;margin:6px 0 12px}
 .reg-status-rejected {background:#fce8e8;color:#a52323;}
 .reg-status-pending {background:#fff3d8;color:#875600;}
 .view-registration-button {border:1px solid #d1d5db;border-radius:8px;background:#fff;padding:8px 12px;color:#171717;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;}
@@ -858,11 +859,11 @@
   </button>
 
   </div>
-  <details id="registrationManageActions"><summary>จัดการคำขอผิดพลาด / ปฏิเสธ</summary>
-  <label for="rejectionReason">เหตุผล (จำเป็น)</label>
-  <textarea id="rejectionReason" rows="3" maxlength="1000"></textarea>
-  <div class="reg-manage-buttons"><button id="rejectRegistrationButton" type="button">ปฏิเสธและแจ้ง LINE</button><button id="deleteRegistrationButton" type="button">ลบคำขอ</button></div>
-  <small>ลูกค้าต้องสมัครใหม่ การลบจะซ่อนรายการโดยเก็บประวัติไว้</small></details>
+  <details id="registrationManageActions"><summary>ปฏิเสธคำขอสมัครสมาชิก</summary>
+  <label for="rejectionReason">เหตุผลที่ปฏิเสธ (จำเป็น)</label>
+  <textarea id="rejectionReason" rows="3" maxlength="1000" placeholder="ระบุเหตุผลเพื่อแจ้งลูกค้า..."></textarea>
+  <div class="reg-manage-buttons"><button id="rejectRegistrationButton" type="button">ปฏิเสธคำขอ</button></div>
+  <small>ระบบจะแจ้ง LINE และลบคำขอถาวร ลูกค้าต้องสมัครใหม่</small></details>
   <button
     id="closeRegistrationDetailButton"
     type="button"
@@ -2253,34 +2254,24 @@ beltAwardedDate:
    };
 
 const rejectButton = document.getElementById("rejectRegistrationButton");
-const deleteButton = document.getElementById("deleteRegistrationButton");
-const closeRequest = async (deleting) => {
+rejectButton.onclick = async () => {
   if (registrationBusy || !regOpen.includes(registrationTab)) return;
   const registrationId = Number(registrationDetail.dataset.registrationId);
   const rejectionReason = document.getElementById("rejectionReason").value.trim();
-  if (!Number.isSafeInteger(registrationId) || registrationId <= 0 || !rejectionReason) {
-    approvalMessage.textContent = "กรุณาระบุเหตุผลที่ปฏิเสธ"; return;
-  }
-  if (!window.confirm(deleting ? "ยืนยันลบคำขอ? จะซ่อนรายการโดยไม่ส่ง LINE หากรับเงินจริงแล้วให้ตรวจสอบการคืนเงินก่อน" : "ยืนยันปฏิเสธคำขอและแจ้ง LINE? ลูกค้าต้องสมัครใหม่ หากรับเงินจริงแล้วให้ตรวจสอบการคืนเงินก่อน")) return;
-  registrationBusy = true;
-  rejectButton.disabled = true;
-  deleteButton.disabled = true;
-  approveRegistrationButton.disabled = true;
+  if (!Number.isSafeInteger(registrationId) || registrationId <= 0 || !rejectionReason) { approvalMessage.textContent = "กรุณาระบุเหตุผลที่ปฏิเสธ"; return; }
+  if (!window.confirm("ยืนยันปฏิเสธและแจ้ง LINE แล้วลบคำขอถาวร? กดตกลงเฉพาะเมื่อยังไม่ได้รับเงินจริงและไม่มีการอนุมัติพร้อมกัน")) return;
+  registrationBusy = true; rejectButton.disabled = true; approveRegistrationButton.disabled = true;
   approvalMessage.textContent = "กำลังดำเนินการ...";
   try {
-    const response = await fetch("/api/create-member", {method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:deleting?"owner_delete_registration":"owner_reject_registration",registrationId,rejectionReason})});
+    const response = await fetch("/api/create-member", {method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:"owner_reject_registration",registrationId,rejectionReason,confirmNoPayment:true})});
     const result = await response.json();
     if (!response.ok || !result.success) throw new Error(result.error || "ปฏิเสธคำขอไม่สำเร็จ");
-    registrationDetail.style.display = "none";
-    if (!deleting) registrationTab = "rejected";
-    registrationSearch.value = "";
-    document.getElementById("registrationNotice").textContent = deleting ? "ลบคำขอเรียบร้อยแล้ว" : "ปฏิเสธคำขอเรียบร้อยแล้ว" + (result.lineNotification?.status === "sent" ? " · ส่ง LINE แล้ว" : " · ยังส่ง LINE ไม่สำเร็จ");
-    try { await loadOwnerDashboard(); } catch { document.getElementById("registrationNotice").textContent = "ปฏิเสธสำเร็จ แต่โหลดรายการใหม่ไม่ได้ กรุณารีเฟรชหน้า"; }
+    registrationDetail.style.display = "none"; registrationSearch.value = "";
+    document.getElementById("registrationNotice").textContent = "ปฏิเสธคำขอ ส่ง LINE และลบคำขอเรียบร้อยแล้ว";
+    try { await loadOwnerDashboard(); } catch { document.getElementById("registrationNotice").textContent = "ดำเนินการสำเร็จ แต่โหลดรายการใหม่ไม่ได้ กรุณารีเฟรชหน้า"; }
   } catch (error) { approvalMessage.textContent = error.message || "ปฏิเสธคำขอไม่สำเร็จ"; }
-  finally { registrationBusy = false; rejectButton.disabled = false; deleteButton.disabled = false; approveRegistrationButton.disabled = false; }
+  finally { registrationBusy = false; rejectButton.disabled = false; approveRegistrationButton.disabled = false; }
 };
-rejectButton.onclick = () => closeRequest(false);
-deleteButton.onclick = () => closeRequest(true);
 document
   .getElementById("closeRegistrationDetailButton")
   .onclick = () => {
