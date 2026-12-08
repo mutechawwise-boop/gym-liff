@@ -29,7 +29,7 @@ const date=query.get('date')||new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ba
 const key=sessionStorage.getItem('gambitAdminKey')||'';
 let overview=null,session=null,step=1,busy=false,draft=new Set(),failedReasons=new Map(), bookings=null;
 $('backLink').href='admin.html#monthlyScheduleSection';
-function nameOf(m){return m?.nickname||m?.full_name||m?.display_name||'ไม่ระบุชื่อ'}
+function nameOf(m){return m?.nickname?.trim()||m?.full_name?.trim()||'ไม่ระบุชื่อ'}
 function fmtTime(s){return String(s||'').slice(0,5)||'—'}
 function checkTime(s){if(!s)return '—';try{return new Intl.DateTimeFormat('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}).format(new Date(s))}catch{return '—'}}
 function dateText(s){if(!s)return '';try{return new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'}).format(new Date(String(s).slice(0,10)+'T12:00:00+07:00'))}catch{return s}}
