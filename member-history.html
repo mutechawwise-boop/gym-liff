@@ -67,7 +67,7 @@ async function load(){
   const res=await fetch('/api/admin-dashboard',{headers:{'x-admin-key':key},cache:'no-store'});
   const data=await res.json();if(!res.ok||!data.success)throw new Error(data.error||'โหลดข้อมูลไม่สำเร็จ');
   const member=(data.members||[]).find(m=>Number(m.id)===memberId);if(!member)throw new Error('ไม่พบสมาชิก');
-  $('memberLabel').textContent=`${member.nickname||member.display_name||'สมาชิก'} · GJ-${String(member.id).padStart(4,'0')}`;
+  $('memberLabel').textContent=`${member.nickname?.trim() || member.full_name?.trim()||'สมาชิก'} · GJ-${String(member.id).padStart(4,'0')}`;
   const records=sortByDate((data.paymentHistory||[]).filter(x=>Number(x.memberId)===memberId),'approvedAt');
   const belts=sortByDate((data.beltHistory||[]).filter(x=>Number(x.member_id)===memberId),'awarded_date');
   $('enrollmentCount').textContent=records.length.toLocaleString('th-TH')+' รายการ';
