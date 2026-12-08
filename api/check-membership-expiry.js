@@ -340,239 +340,73 @@ async function activateScheduledRenewals(
    CHECK CURRENT MEMBERSHIPS
 ===================================== */
 
-async function checkCurrentMemberships(
-  today,
-  results
-) {
-  const response =
-    await supabase.request(
-      "members?select=" +
-        [
-          "id",
-          "display_name",
-          "full_name",
-          "nickname",
-          "line_user_id",
-          "member_status",
-          "membership_plan",
-          "membership_start_date",
-          "membership_expiry_date",
-          "total_sessions",
-          "remaining_sessions",
-          "expiry_7_day_notified_at",
-          "expiry_1_day_notified_at",
-          "expiry_expired_notified_at"
-        ].join(",")
-    );
-
-  if (!response.ok) {
-    const errorText =
-      await response.text();
-
-    throw new Error(errorText);
+async function db(path, method = "GET", body, prefer = "return=representation") {
+  const r = await supabase.request(path, {method, headers:{Prefer:prefer}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
+  if (!r.ok) throw new Error(`Database ${method} failed (${r.status})`);
+  return r.status === 204 ? [] : await r.json();
+}
+const errText = e => String(e?.message || e).slice(0,500);
+async function notify(member, type, column, days, finished, results) {
+  if (member[column]) return;
+  const key = [member.id, member.membership_plan, member.membership_start_date, member.membership_expiry_date, type].join(":");
+  const filter = `membership_notification_logs?notification_key=eq.${encodeURIComponent(key)}`;
+  const name = member.nickname || member.full_name || "สมาชิก";
+  let language = "th";
+  const registrations = await db(`member_registration?member_id=eq.${member.id}&select=preferred_language&order=id.desc&limit=1`).catch(()=>[]);
+  if (registrations[0]?.preferred_language === "en") language = "en";
+  const payload = {run_id:results.runId,member_id:member.id,member_nickname:name,membership_plan:member.membership_plan,expiry_date:member.membership_expiry_date,notification_type:type,notification_key:key,language,status:"pending"};
+  await db("membership_notification_logs?on_conflict=notification_key", "POST", payload, "resolution=ignore-duplicates,return=representation");
+  const existing = (await db(filter))[0];
+  if (!existing || existing.status !== "pending") return;
+  const claimed = await db(filter+"&status=eq.pending","PATCH",{status:"sending",run_id:results.runId,attempt_count:existing.attempt_count+1,updated_at:new Date().toISOString(),error_message:null});
+  if (!claimed.length) return;
+  if (!member.line_user_id) {
+    await db(filter,"PATCH",{status:"failed",error_message:"Missing LINE user ID",updated_at:new Date().toISOString()});
+    results.errors.push({memberId:member.id,error:"Missing LINE user ID"}); results.failedNotifications++; return;
   }
-
-  const members =
-    await response.json();
-
-  results.checked =
-    members.length;
-
-  for (const member of members) {
+  const en = language === "en";
+  const reason = type === "expired" ? (finished && days>0 ? (en?"Your package sessions have been used up.":"แพ็กเกจของคุณใช้ครบจำนวนครั้งแล้ว") : (en?"Your membership has expired.":"สมาชิกของคุณหมดอายุแล้ว")) : (en?`Your membership expires in ${days} day(s).`:`สมาชิกของคุณจะหมดอายุในอีก ${days} วัน`);
+  try {
+    await pushLineMessage(member.line_user_id, `🥋 GAMBIT JIUJITSU\n\n${en?"Hello":"สวัสดีคุณ"} ${name}\n${reason}\n${en?"Expiry date":"วันที่หมดอายุ"}: ${member.membership_expiry_date}\n\n${en?"You can renew through our membership system.":"สามารถต่ออายุสมาชิกผ่านระบบได้ครับ"}`);
+  } catch(e) {
+    await db(filter,"PATCH",{status:"failed",error_message:errText(e),updated_at:new Date().toISOString()});
+    results.failedNotifications++; results.errors.push({memberId:member.id,error:errText(e)}); return;
+  }
+  // Keep sending state if persistence fails after LINE accepted; do not blindly retry.
+  await db(filter,"PATCH",{status:"sent",sent_at:new Date().toISOString(),updated_at:new Date().toISOString()});
+  results[type === "expired" ? "sentExpired" : type === "1_day" ? "sent1Day" : "sent7Days"]++;
+  await updateNotificationDate(member.id,column);
+}
+async function checkCurrentMemberships(today, results) {
+  const members = [];
+  for(let offset=0;;offset+=500){
+    const rows=await db(`members?select=id,full_name,nickname,line_user_id,member_status,membership_plan,membership_start_date,membership_expiry_date,total_sessions,remaining_sessions,expiry_7_day_notified_at,expiry_1_day_notified_at,expiry_expired_notified_at&order=id.asc&limit=500&offset=${offset}`);
+    members.push(...rows); if(rows.length<500) break;
+  }
+  results.checked=members.length;
+  for(const member of members){
     try {
-      if (
-        !member.membership_expiry_date
-      ) {
-        results.skipped += 1;
-        continue;
+      if(!member.membership_expiry_date){results.skipped++;continue;}
+      const days=calculateDaysRemaining(member.membership_expiry_date,today);
+      if(!Number.isFinite(days)) throw new Error("Invalid expiry date");
+      const plan=String(member.membership_plan||"");
+      // Only the current reminder is actionable; old early failures are historical.
+      const cycle = [member.id, member.membership_plan, member.membership_start_date, member.membership_expiry_date].join(":");
+      for (const [type, due] of [["7_day",7],["1_day",1]]) {
+        if (days < due) await db(`membership_notification_logs?notification_key=eq.${encodeURIComponent(cycle+":"+type)}&status=in.(pending,failed)`, "PATCH", {status:"skipped",updated_at:new Date().toISOString()});
       }
-
-      const membershipPlan =
-        String(
-          member.membership_plan || ""
-        );
-
-      const isClassPass =
-        membershipPlan.startsWith(
-          "class_pass_"
-        );
-
-      const remainingSessions =
-        Number(
-          member.remaining_sessions ?? 0
-        );
-
-      const daysRemaining =
-        calculateDaysRemaining(
-          member.membership_expiry_date,
-          today
-        );
-
-      /*
-       * Class Pass หมดทันทีเมื่อ:
-       * - ใช้ครบจำนวนครั้ง
-       * หรือ
-       * - ถึงวันหมดอายุ
-       */
-      const sessionsFinished =
-        isClassPass &&
-        remainingSessions <= 0;
-
-      const dateExpired =
-        daysRemaining <= 0;
-
-      const membershipExpired =
-        sessionsFinished ||
-        dateExpired;
-
-      const memberName =
-        member.nickname ||
-        member.display_name ||
-        member.full_name ||
-        "สมาชิก";
-
-
-      /* =========================
-         หมดสิทธิ์แล้ว
-      ========================= */
-
-      if (membershipExpired) {
-        if (
-          member.member_status !==
-          "inactive"
-        ) {
-          await updateMember(
-            member.id,
-            {
-              member_status: "inactive"
-            }
-          );
-        }
-
-        if (
-          member.line_user_id &&
-          !member.expiry_expired_notified_at
-        ) {
-          let reasonText =
-            `สมาชิกของคุณหมดอายุแล้ว\nวันที่หมดอายุ: ${member.membership_expiry_date}`;
-
-          if (
-            sessionsFinished &&
-            !dateExpired
-          ) {
-            reasonText =
-              "แพ็กเกจของคุณใช้ครบจำนวนครั้งแล้ว";
-          }
-
-          await pushLineMessage(
-            member.line_user_id,
-            `🥋 GAMBIT JIUJITSU\n\n` +
-              `สวัสดีคุณ ${memberName}\n` +
-              `${reasonText}\n\n` +
-              `หากมีแพ็กเกจใหม่ที่อนุมัติไว้แล้ว ระบบจะเปิดให้ตามวันที่เริ่มที่กำหนดครับ`
-          );
-
-          await updateNotificationDate(
-            member.id,
-            "expiry_expired_notified_at"
-          );
-
-          results.sentExpired += 1;
-        }
-
-        results.expiredMembers += 1;
-        continue;
+      const finished=(plan.startsWith("class_pass_")||plan==="private_session") && member.remaining_sessions!=null && Number(member.remaining_sessions)<=0;
+      if(days<=0||finished){
+        if(member.member_status!=="inactive") await updateMember(member.id,{member_status:"inactive"});
+        results.expiredMembers++;
+        await notify(member,"expired","expiry_expired_notified_at",days,finished,results);
+      }else{
+        if(member.member_status!=="active") await updateMember(member.id,{member_status:"active"});
+        if(days===1) await notify(member,"1_day","expiry_1_day_notified_at",days,false,results);
+        else if(days===7) await notify(member,"7_day","expiry_7_day_notified_at",days,false,results);
+        else results.skipped++;
       }
-
-
-      /* =========================
-         ยังไม่หมดอายุ
-      ========================= */
-
-      if (
-        member.member_status !==
-        "active"
-      ) {
-        await updateMember(
-          member.id,
-          {
-            member_status: "active"
-          }
-        );
-      }
-
-
-      /* =========================
-         แจ้งก่อนหมด 7 วัน
-      ========================= */
-
-      if (
-        daysRemaining === 7 &&
-        !member.expiry_7_day_notified_at
-      ) {
-        if (member.line_user_id) {
-          await pushLineMessage(
-            member.line_user_id,
-            `🥋 GAMBIT JIUJITSU\n\n` +
-              `สวัสดีคุณ ${memberName}\n` +
-              `สมาชิกของคุณจะหมดอายุในอีก 7 วัน\n` +
-              `วันที่หมดอายุ: ${member.membership_expiry_date}\n\n` +
-              `สามารถต่ออายุสมาชิกผ่านระบบได้ครับ`
-          );
-
-          await updateNotificationDate(
-            member.id,
-            "expiry_7_day_notified_at"
-          );
-
-          results.sent7Days += 1;
-        }
-
-        continue;
-      }
-
-
-      /* =========================
-         แจ้งก่อนหมด 1 วัน
-      ========================= */
-
-      if (
-        daysRemaining === 1 &&
-        !member.expiry_1_day_notified_at
-      ) {
-        if (member.line_user_id) {
-          await pushLineMessage(
-            member.line_user_id,
-            `🥋 GAMBIT JIUJITSU\n\n` +
-              `สวัสดีคุณ ${memberName}\n` +
-              `สมาชิกของคุณจะหมดอายุในวันพรุ่งนี้\n` +
-              `วันที่หมดอายุ: ${member.membership_expiry_date}\n\n` +
-              `สามารถต่ออายุสมาชิกผ่านระบบได้ครับ`
-          );
-
-          await updateNotificationDate(
-            member.id,
-            "expiry_1_day_notified_at"
-          );
-
-          results.sent1Day += 1;
-        }
-
-        continue;
-      }
-
-      results.skipped += 1;
-
-    } catch (memberError) {
-      results.errors.push({
-        type: "membership_check",
-        memberId: member.id,
-        error:
-          memberError instanceof Error
-            ? memberError.message
-            : String(memberError)
-      });
-    }
+    }catch(e){results.errors.push({type:"membership_check",memberId:member.id,error:errText(e)});}
   }
 }
 
@@ -613,12 +447,14 @@ export default {
           }
         );
 
+    let runId;
     try {
       const today =
         getBangkokDateString();
 
+      runId = (await db("membership_notification_runs", "POST", {run_date:today}))[0].id;
       const results = {
-        today,
+        today, runId, failedNotifications:0,
 
         // Scheduled Renewal
         scheduledRenewals: 0,
@@ -657,6 +493,7 @@ export default {
       );
 
 
+      await db(`membership_notification_runs?id=eq.${runId}`,"PATCH",{finished_at:new Date().toISOString(),status:results.errors.length?"partial":"success",checked_count:results.checked,sent_count:results.sent7Days+results.sent1Day+results.sentExpired,failed_count:results.failedNotifications,skipped_count:results.skipped,error_message:results.errors.length?JSON.stringify(results.errors).slice(0,4000):null});
       return json({
         success:
           results.errors.length === 0,
@@ -665,6 +502,7 @@ export default {
       });
 
     } catch (error) {
+      if(runId) {try {await db(`membership_notification_runs?id=eq.${runId}`,"PATCH",{status:"failed",finished_at:new Date().toISOString(),error_message:errText(error)});}catch(e){console.error("Run log update failed",errText(e));}}
       console.error(
         "Membership expiry / activation error:",
         error
