@@ -304,7 +304,8 @@
 #memberRegistrationList:not(.empty-state) {display:grid;gap:10px;}
 #registrationNotice {white-space:pre-wrap;color:#333;}
 #registrationApprovalFields[hidden] {display:none !important;}
-#rejectRegistrationButton {background:#a82020;color:#fff;}
+#registrationDetail #approveRegistrationButton {grid-column:1/-1;width:100%;background:#166534;color:white;padding:15px;border-radius:10px;font-weight:700;}
+#registrationManageActions {margin:16px 0;padding:14px;border:1px solid #ddd;border-radius:12px;} #registrationManageActions[hidden]{display:none!important} #registrationManageActions summary{cursor:pointer;font-weight:600} #registrationManageActions textarea{width:100%;box-sizing:border-box;margin:8px 0} .reg-manage-buttons{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0} #registrationDetail #rejectRegistrationButton{background:#fff;color:#92400e;border:1px solid #92400e} #registrationDetail #deleteRegistrationButton{background:#fff;color:#991b1b;border:1px solid #991b1b}
 
 /* Registration management: compact history + grouped detail */
 .registration-tabs button {min-height:76px;transition:background .15s,border-color .15s;}
@@ -856,10 +857,12 @@
     อนุมัติสมาชิก
   </button>
 
-  <label for="rejectionReason">เหตุผลที่ปฏิเสธ (กรอกเฉพาะเมื่อปฏิเสธ)</label>
-  <textarea id="rejectionReason" rows="3" maxlength="1000"></textarea>
-  <button id="rejectRegistrationButton" type="button">ปฏิเสธคำขอ</button>
   </div>
+  <details id="registrationManageActions"><summary>จัดการคำขอผิดพลาด / ปฏิเสธ</summary>
+  <label for="rejectionReason">เหตุผล (จำเป็น)</label>
+  <textarea id="rejectionReason" rows="3" maxlength="1000"></textarea>
+  <div class="reg-manage-buttons"><button id="rejectRegistrationButton" type="button">ปฏิเสธและแจ้ง LINE</button><button id="deleteRegistrationButton" type="button">ลบคำขอ</button></div>
+  <small>ลูกค้าต้องสมัครใหม่ การลบจะซ่อนรายการโดยเก็บประวัติไว้</small></details>
   <button
     id="closeRegistrationDetailButton"
     type="button"
@@ -1637,7 +1640,7 @@ const registrationGroups = {
   waiting: pendingRows.filter(r=>registrationBucket(r)==="waiting"),
   pending: pendingRows.filter(r=>registrationBucket(r)==="pending"),
   approved: (data.approvedRegistrations || []).filter(r=>isPrivateRegistration(r)===(registrationSection==="payment")),
-  rejected: (data.rejectedRegistrations || []).filter(r=>isPrivateRegistration(r)===(registrationSection==="payment"))
+  rejected: ((data.rejectedRegistrations || []).filter(r=>r.rejected_by!=="owner_deleted")).filter(r=>isPrivateRegistration(r)===(registrationSection==="payment"))
 };
 const registrationLabels = {quote:"รอตรวจสอบคำขอ",waiting:"รอชำระเงิน",pending:"รอตรวจสอบ",approved:"อนุมัติแล้ว",rejected:"ปฏิเสธแล้ว"};
 const regPlanLabel = p => ({private_session:"Private รายครั้ง",private_monthly:"Private รายเดือน",drop_in:"Drop In",adult_monthly:"Adult Monthly",kids_monthly:"Kids Monthly",class_pass_4:"Class Pass 4 ครั้ง",class_pass_8:"Class Pass 8 ครั้ง",class_pass_12:"Class Pass 12 ครั้ง"})[p] || p || "-";
@@ -1646,7 +1649,7 @@ if(registrationSection==="request"&&! ["quote","approved","rejected"].includes(r
 if(registrationSection==="payment"&&! ["waiting","pending","approved","rejected"].includes(registrationTab)) registrationTab="pending";
 function updateRegCounts(){for (const [status,id] of Object.entries({quote:"regQuoteTotal",waiting:"regWaitingTotal",pending:"regPendingTotal",approved:"regApprovedTotal",rejected:"regRejectedTotal"})) document.getElementById(id).textContent=registrationGroups[status].length;}
 updateRegCounts();
-function refreshRegHistory(){for(const k of ["approved","rejected"]){const all=data[k+"Registrations"]||[];registrationGroups[k]=all.filter(r=>isPrivateRegistration(r)===(registrationSection==="payment"));document.getElementById(k==="approved"?"regRequestApprovedTotal":"regRequestRejectedTotal").textContent=all.filter(r=>!isPrivateRegistration(r)).length;document.getElementById(k==="approved"?"regApprovedTotal":"regRejectedTotal").textContent=all.filter(isPrivateRegistration).length;}}
+function refreshRegHistory(){for(const k of ["approved","rejected"]){const all=(data[k+"Registrations"]||[]).filter(r=>r.rejected_by!=="owner_deleted");registrationGroups[k]=all.filter(r=>isPrivateRegistration(r)===(registrationSection==="payment"));document.getElementById(k==="approved"?"regRequestApprovedTotal":"regRequestRejectedTotal").textContent=all.filter(r=>!isPrivateRegistration(r)).length;document.getElementById(k==="approved"?"regApprovedTotal":"regRejectedTotal").textContent=all.filter(isPrivateRegistration).length;}}
 const registrationSearch = document.getElementById("registrationSearch");
 function renderRegistrationList() {
   refreshRegHistory();
@@ -1953,9 +1956,8 @@ registrationList.onclick = (event) => {
       const privatePlan=["private_session","private_monthly"].includes(registration.membership_plan);
       const privateReview = isPending && privatePlan && registration.private_request_status === "pending_review";
       document.getElementById("registrationApprovalFields").hidden = !isPending || (privatePlan && !privateReview);
-      document.getElementById("rejectRegistrationButton").hidden = privatePlan;
-      document.querySelector('label[for="rejectionReason"]').hidden = privatePlan;
-      document.getElementById("rejectionReason").hidden = privatePlan;
+      document.getElementById("registrationManageActions").hidden = !isPending;
+      document.getElementById("registrationManageActions").open = false;
       document.getElementById("approveRegistrationButton").textContent = privateReview ? "ยืนยันรับเงินและอนุมัติสมาชิก" : "อนุมัติสมาชิก";
       const el=id=>document.getElementById(id);
       el("privateRegistrationQuote").hidden=!(isPending&&privatePlan);
@@ -2251,30 +2253,34 @@ beltAwardedDate:
    };
 
 const rejectButton = document.getElementById("rejectRegistrationButton");
-rejectButton.onclick = async () => {
-  if (registrationBusy || registrationSection !== "request" || registrationTab !== "quote") return;
+const deleteButton = document.getElementById("deleteRegistrationButton");
+const closeRequest = async (deleting) => {
+  if (registrationBusy || !regOpen.includes(registrationTab)) return;
   const registrationId = Number(registrationDetail.dataset.registrationId);
   const rejectionReason = document.getElementById("rejectionReason").value.trim();
   if (!Number.isSafeInteger(registrationId) || registrationId <= 0 || !rejectionReason) {
     approvalMessage.textContent = "กรุณาระบุเหตุผลที่ปฏิเสธ"; return;
   }
-  if (!window.confirm("ยืนยันปฏิเสธคำขอนี้? ระบบจะเก็บประวัติไว้")) return;
+  if (!window.confirm(deleting ? "ยืนยันลบคำขอ? จะซ่อนรายการโดยไม่ส่ง LINE หากรับเงินจริงแล้วให้ตรวจสอบการคืนเงินก่อน" : "ยืนยันปฏิเสธคำขอและแจ้ง LINE? ลูกค้าต้องสมัครใหม่ หากรับเงินจริงแล้วให้ตรวจสอบการคืนเงินก่อน")) return;
   registrationBusy = true;
   rejectButton.disabled = true;
+  deleteButton.disabled = true;
   approveRegistrationButton.disabled = true;
   approvalMessage.textContent = "กำลังดำเนินการ...";
   try {
-    const response = await fetch("/api/create-member", {method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:"owner_reject_registration",registrationId,rejectionReason})});
+    const response = await fetch("/api/create-member", {method:"POST",headers:{"Content-Type":"application/json","x-admin-key":sessionStorage.getItem("gambitAdminKey")},body:JSON.stringify({mode:deleting?"owner_delete_registration":"owner_reject_registration",registrationId,rejectionReason})});
     const result = await response.json();
     if (!response.ok || !result.success) throw new Error(result.error || "ปฏิเสธคำขอไม่สำเร็จ");
     registrationDetail.style.display = "none";
-    registrationSection = "request"; registrationTab = "rejected";
+    if (!deleting) registrationTab = "rejected";
     registrationSearch.value = "";
-    document.getElementById("registrationNotice").textContent = "ปฏิเสธคำขอเรียบร้อยแล้ว";
+    document.getElementById("registrationNotice").textContent = deleting ? "ลบคำขอเรียบร้อยแล้ว" : "ปฏิเสธคำขอเรียบร้อยแล้ว" + (result.lineNotification?.status === "sent" ? " · ส่ง LINE แล้ว" : " · ยังส่ง LINE ไม่สำเร็จ");
     try { await loadOwnerDashboard(); } catch { document.getElementById("registrationNotice").textContent = "ปฏิเสธสำเร็จ แต่โหลดรายการใหม่ไม่ได้ กรุณารีเฟรชหน้า"; }
   } catch (error) { approvalMessage.textContent = error.message || "ปฏิเสธคำขอไม่สำเร็จ"; }
-  finally { registrationBusy = false; rejectButton.disabled = false; approveRegistrationButton.disabled = false; }
+  finally { registrationBusy = false; rejectButton.disabled = false; deleteButton.disabled = false; approveRegistrationButton.disabled = false; }
 };
+rejectButton.onclick = () => closeRequest(false);
+deleteButton.onclick = () => closeRequest(true);
 document
   .getElementById("closeRegistrationDetailButton")
   .onclick = () => {
