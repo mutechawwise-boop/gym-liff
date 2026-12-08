@@ -1,4 +1,4 @@
-import { pushMemberCard } from "./lib/line.js";
+import { pushMemberCard, pushLineMessage } from "./lib/line.js";
 import { activeCoach, issueCoachSession, passwordHash, newSalt } from "./lib/coach-auth.js";
 import { supabase } from "./lib/supabase.js";
 
@@ -498,7 +498,36 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
       const requestUrl = new URL(request.url);
       if (requestUrl.searchParams.get('mode') === 'membership-notifications') {
         if (!isOwner) return json({success:false,error:'Owner only'},403);
-        if (request.method !== 'GET') return json({success:false,error:'GET only'},405);
+        if (request.method === 'POST') {
+          const body = await request.json().catch(()=>null);
+          const id = String(body?.id || '');
+          if (!/^[1-9]\d*$/.test(id)) return json({success:false,error:'Invalid ID'},400);
+          const db = async (path, method='GET', payload) => {
+            const r=await supabase.request(path,{method,headers:{Prefer:'return=representation'},...(payload===undefined?{}:{body:JSON.stringify(payload)})});
+            if(!r.ok) throw Error('Database error ('+r.status+')'); return r.json();
+          };
+          const path='membership_notification_logs?id=eq.'+id;
+          const l=(await db(path))[0];
+          if(!l || l.notification_type!=='expired' || l.status!=='failed') return json({success:false,error:'รายการนี้ไม่สามารถส่งซ้ำได้'},409);
+          const memberPath='members?id=eq.'+encodeURIComponent(l.member_id);
+          const eligible=m=>m && !m.expiry_expired_notified_at && m.membership_expiry_date && [m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':')===l.notification_key && (m.membership_expiry_date<=getBangkokDateString() || ((String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0));
+          let m=(await db(memberPath))[0];
+          if(!eligible(m)) return json({success:false,error:'สมาชิกต่ออายุแล้วหรือสถานะเปลี่ยนไป'},409);
+          if(!m.line_user_id) return json({success:false,error:'ไม่พบ LINE ของสมาชิก'},409);
+          const claimed=await db(path+'&status=eq.failed','PATCH',{status:'sending',attempt_count:l.attempt_count+1,updated_at:new Date().toISOString(),error_message:null});
+          if(!claimed.length) return json({success:false,error:'รายการกำลังถูกดำเนินการ'},409);
+          m=(await db(memberPath))[0];
+          if(!eligible(m)){await db(path,'PATCH',{status:'skipped',updated_at:new Date().toISOString()});return json({success:false,error:'สถานะสมาชิกเปลี่ยนไป'},409);}
+          const en=l.language==='en', name=m.nickname||m.full_name||'สมาชิก';
+          const used=m.membership_expiry_date>getBangkokDateString();
+          const reason=used?(en?'Your package sessions have been used up.':'แพ็กเกจของคุณใช้ครบจำนวนครั้งแล้ว'):(en?'Your membership has expired.':'สมาชิกของคุณหมดอายุแล้ว');
+          try {await pushLineMessage(m.line_user_id,`🥋 GAMBIT JIUJITSU\n\n${en?'Hello':'สวัสดีคุณ'} ${name}\n${reason}\n${en?'Expiry date':'วันที่หมดอายุ'}: ${m.membership_expiry_date}\n\n${en?'You can renew through our membership system.':'สามารถต่ออายุสมาชิกผ่านระบบได้ครับ'}`);} catch(e){
+            await db(path,'PATCH',{status:'failed',error_message:String(e.message||e).slice(0,500),updated_at:new Date().toISOString()});return json({success:false,error:'ส่ง LINE ไม่สำเร็จ'},502);
+          }
+          await db(path,'PATCH',{status:'sent',sent_at:new Date().toISOString(),updated_at:new Date().toISOString(),error_message:null});
+          await db(memberPath+'&membership_plan=eq.'+encodeURIComponent(m.membership_plan)+'&membership_start_date='+ (m.membership_start_date?'eq.'+encodeURIComponent(m.membership_start_date):'is.null')+'&membership_expiry_date=eq.'+encodeURIComponent(m.membership_expiry_date),'PATCH',{expiry_expired_notified_at:new Date().toISOString()});
+          return json({success:true});
+        }
         const month = requestUrl.searchParams.get('month') || getBangkokDateString().slice(0,7);
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0,4)) < 2000 || Number(month.slice(0,4)) > 2099) return json({success:false,error:'Invalid month'},400);
         const start = month+'-01';
