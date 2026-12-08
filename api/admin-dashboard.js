@@ -603,8 +603,8 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
             const slips=await get(`${table}?select=${key},amount,submitted_at,review_status,review_reason&order=submitted_at.desc&limit=100`);
             for(const slip of slips){const id=String(slip[key]);if(!/^\d+$/.test(id))continue;
               const [q]=await get(`${qt}?${key}=eq.${id}&select=*`);
-              const [r]=await get(source==="private"?`gym_renewal_request_test?id=eq.${id}&select=member_name,membership_plan`:`membership_transactions?id=eq.${id}&select=membership_plan,members(display_name,nickname)`);
-              rows.push({...slip,id,source,quote:q||null,name:r?.member_name||r?.members?.display_name||r?.members?.nickname||"สมาชิก",plan:r?.membership_plan||q?.package_type});
+              const [r]=await get(source==="private"?`gym_renewal_request_test?id=eq.${id}&select=member_name,membership_plan`:`membership_transactions?id=eq.${id}&select=membership_plan,members(display_name,nickname,full_name)`);
+              rows.push({...slip,id,source,quote:q||null,name:r?.member_name||r?.members?.nickname?.trim()||r?.members?.full_name?.trim()||"สมาชิก",plan:r?.membership_plan||q?.package_type});
             }
           }return json({rows});
         }
@@ -979,7 +979,7 @@ if (url.searchParams.get("mode") === "auth") {
   beltHistoryResponse
 ] = await Promise.all([
  supabase.request(
-  "members?select=id,display_name,nickname,member_status,member_group,membership_plan,membership_start_date,membership_expiry_date,total_sessions,remaining_sessions,is_guest,created_at"
+  "members?select=id,display_name,nickname,full_name,member_status,member_group,membership_plan,membership_start_date,membership_expiry_date,total_sessions,remaining_sessions,is_guest,created_at"
 ),
 
   supabase.request(
@@ -1243,7 +1243,7 @@ const registrationsWithSlips =
         })
         .map((member) => ({
           id: member.id,
-          name: member.display_name,
+          name: member.nickname?.trim() || member.full_name?.trim() || "ไม่ระบุชื่อ",
           expiry_date: member.membership_expiry_date,
           daysLeft: calculateDaysRemaining(
             member.membership_expiry_date,
@@ -1315,7 +1315,7 @@ if (isOwner) {
         "payment_status",
         "slip_url",
         "requested_at",
-        "members(id,display_name,nickname,member_group)"
+        "members(id,display_name,nickname,full_name,member_group)"
       ].join(",") +
       "&order=requested_at.asc"
   );
@@ -1382,7 +1382,7 @@ if (isOwner) {
     supabase.request(
   "membership_transactions" +
     "?payment_status=eq.paid&transaction_type=eq.renewal" +
-    "&select=id,member_id,amount,payment_method,approved_at,membership_plan,slip_url,members(display_name,nickname)"
+    "&select=id,member_id,amount,payment_method,approved_at,membership_plan,slip_url,members(display_name,nickname,full_name)"
 ),
     // รายรับจากการสมัครสมาชิกใหม่
    supabase.request(
@@ -1436,8 +1436,7 @@ const allTransactions = [
     memberId:
   item.member_id == null ? null : Number(item.member_id),
     memberName:
-      item.members?.display_name ||
-      item.members?.nickname ||
+      item.members?.nickname?.trim() || item.members?.full_name?.trim() ||
       "สมาชิก",
     membershipPlan:
       item.membership_plan || "-",
@@ -1456,8 +1455,7 @@ const allTransactions = [
     memberId:
     item.member_id == null ? null : Number(item.member_id),
     memberName:
-      item.nickname ||
-      item.line_display_name ||
+      item.nickname?.trim() ||
       [item.first_name, item.last_name]
         .filter(Boolean)
         .join(" ") ||
