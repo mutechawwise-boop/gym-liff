@@ -496,6 +496,31 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get('mode') === 'membership-notifications') {
+        if (!isOwner) return json({success:false,error:'Owner only'},403);
+        if (request.method !== 'GET') return json({success:false,error:'GET only'},405);
+        const month = requestUrl.searchParams.get('month') || getBangkokDateString().slice(0,7);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0,4)) < 2000 || Number(month.slice(0,4)) > 2099) return json({success:false,error:'Invalid month'},400);
+        const start = month+'-01';
+        const next = new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),1)).toISOString().slice(0,10);
+        const range = 'created_at=gte.'+encodeURIComponent(start+'T00:00:00+07:00')+'&created_at=lt.'+encodeURIComponent(next+'T00:00:00+07:00');
+        const read = async path => {const r=await supabase.request(path);if(!r.ok)throw Error('โหลดประวัติแจ้งเตือนไม่สำเร็จ ('+r.status+')');return r.json();};
+        const all = async path => {const rows=[];for(let offset=0;;offset+=500){const batch=await read(path+'&limit=500&offset='+offset);rows.push(...batch);if(batch.length<500)return rows;}};
+        const fields='id,member_id,member_nickname,membership_plan,expiry_date,notification_type,notification_key,status,attempt_count,error_message,created_at,updated_at,sent_at';
+        const [runs,logs,failed] = await Promise.all([
+          read('membership_notification_runs?select=*&order=started_at.desc,id.desc&limit=1'),
+          all('membership_notification_logs?select='+fields+'&'+range+'&order=created_at.desc,id.desc'),
+          all('membership_notification_logs?select='+fields+'&notification_type=eq.expired&status=in.(failed,sending,pending)&order=created_at.desc,id.desc')
+        ]);
+        const current=[];
+        const ids=[...new Set(failed.map(x=>String(x.member_id)))].filter(x=>/^\d+$/.test(x));
+        for(let i=0;i<ids.length;i+=100){current.push(...await read('members?select=id,nickname,full_name,membership_plan,membership_start_date,membership_expiry_date,remaining_sessions,expiry_expired_notified_at&id=in.('+ids.slice(i,i+100).join(',')+')'));}
+        const members=new Map(current.map(m=>[String(m.id),m]));
+        const today=getBangkokDateString();
+        const actionable=failed.filter(l=>{const m=members.get(String(l.member_id));if(!m||m.expiry_expired_notified_at||!m.membership_expiry_date)return false;const key=[m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':');const used=(String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0;return key===l.notification_key&&(m.membership_expiry_date<=today||used);}).map(l=>({...l,member_nickname:members.get(String(l.member_id)).nickname||members.get(String(l.member_id)).full_name||l.member_nickname}));
+        return json({success:true,latestRun:runs[0]||null,logs,actionable,today});
+      }
+
       if(requestUrl.searchParams.get('mode')==='private-live-quote'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='POST')return json({error:'POST only'},405);
