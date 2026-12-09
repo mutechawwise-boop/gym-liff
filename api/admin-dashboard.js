@@ -2,6 +2,17 @@ import { pushMemberCard, pushLineMessage } from "./lib/line.js";
 import { activeCoach, issueCoachSession, passwordHash, newSalt } from "./lib/coach-auth.js";
 import { supabase } from "./lib/supabase.js";
 
+// Legacy timestamps only suppress reminders belonging to the current cycle.
+function notifiedInCycle(member, column) {
+  const value = member[column];
+  if (!value) return false;
+  if (!member.membership_start_date) return true; // ambiguous legacy data: do not resend
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return true;
+  const local = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+  return local >= member.membership_start_date;
+}
+
 function getBangkokDateString() {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Bangkok",
@@ -508,13 +519,13 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
           };
           const path='membership_notification_logs?id=eq.'+id;
           const l=(await db(path))[0];
-          if(!l || l.notification_type!=='expired' || l.status!=='failed') return json({success:false,error:'รายการนี้ไม่สามารถส่งซ้ำได้'},409);
+          if(!l || l.notification_type!=='expired' || !['failed','pending'].includes(l.status)) return json({success:false,error:'รายการนี้ไม่สามารถส่งซ้ำได้'},409);
           const memberPath='members?id=eq.'+encodeURIComponent(l.member_id);
-          const eligible=m=>m && !m.expiry_expired_notified_at && m.membership_expiry_date && [m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':')===l.notification_key && (m.membership_expiry_date<=getBangkokDateString() || ((String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0));
+          const eligible=m=>m && !notifiedInCycle(m,'expiry_expired_notified_at') && m.membership_expiry_date && [m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':')===l.notification_key && (m.membership_expiry_date<=getBangkokDateString() || ((String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0));
           let m=(await db(memberPath))[0];
           if(!eligible(m)) return json({success:false,error:'สมาชิกต่ออายุแล้วหรือสถานะเปลี่ยนไป'},409);
           if(!m.line_user_id) return json({success:false,error:'ไม่พบ LINE ของสมาชิก'},409);
-          const claimed=await db(path+'&status=eq.failed','PATCH',{status:'sending',attempt_count:l.attempt_count+1,updated_at:new Date().toISOString(),error_message:null});
+          const claimed=await db(path+'&status=eq.'+l.status,'PATCH',{status:'sending',attempt_count:l.attempt_count+1,updated_at:new Date().toISOString(),error_message:null});
           if(!claimed.length) return json({success:false,error:'รายการกำลังถูกดำเนินการ'},409);
           m=(await db(memberPath))[0];
           if(!eligible(m)){await db(path,'PATCH',{status:'skipped',updated_at:new Date().toISOString()});return json({success:false,error:'สถานะสมาชิกเปลี่ยนไป'},409);}
@@ -533,7 +544,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         const start = month+'-01';
         const next = new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),1)).toISOString().slice(0,10);
         const range = 'created_at=gte.'+encodeURIComponent(start+'T00:00:00+07:00')+'&created_at=lt.'+encodeURIComponent(next+'T00:00:00+07:00');
-        const read = async path => {const r=await supabase.request(path);if(!r.ok)throw Error('โหลดประวัติแจ้งเตือนไม่สำเร็จ ('+r.status+')');return r.json();};
+        const read = async path => {const r=await supabase.request(path);if(!r.ok){const detail=await r.json().catch(()=>({}));const code=String(detail.code||'').replace(/[^a-zA-Z0-9_]/g,'').slice(0,40);throw Error('โหลดประวัติแจ้งเตือนไม่สำเร็จ: '+path.split('?')[0]+' ('+r.status+(code?' / '+code:'')+')');}return r.json();};
         const all = async path => {const rows=[];for(let offset=0;;offset+=500){const batch=await read(path+'&limit=500&offset='+offset);rows.push(...batch);if(batch.length<500)return rows;}};
         const fields='id,member_id,member_nickname,membership_plan,expiry_date,notification_type,notification_key,status,attempt_count,error_message,created_at,updated_at,sent_at';
         const [runs,logs,failed] = await Promise.all([
@@ -546,7 +557,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         for(let i=0;i<ids.length;i+=100){current.push(...await read('members?select=id,nickname,full_name,membership_plan,membership_start_date,membership_expiry_date,remaining_sessions,expiry_expired_notified_at&id=in.('+ids.slice(i,i+100).join(',')+')'));}
         const members=new Map(current.map(m=>[String(m.id),m]));
         const today=getBangkokDateString();
-        const actionable=failed.filter(l=>{const m=members.get(String(l.member_id));if(!m||m.expiry_expired_notified_at||!m.membership_expiry_date)return false;const key=[m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':');const used=(String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0;return key===l.notification_key&&(m.membership_expiry_date<=today||used);}).map(l=>({...l,member_nickname:members.get(String(l.member_id)).nickname||members.get(String(l.member_id)).full_name||l.member_nickname}));
+        const actionable=failed.filter(l=>{const m=members.get(String(l.member_id));if(!m||notifiedInCycle(m,'expiry_expired_notified_at')||!m.membership_expiry_date)return false;const key=[m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':');const used=(String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0;return key===l.notification_key&&(m.membership_expiry_date<=today||used);}).map(l=>({...l,member_nickname:members.get(String(l.member_id)).nickname||members.get(String(l.member_id)).full_name||l.member_nickname}));
         return json({success:true,latestRun:runs[0]||null,logs,actionable,today});
       }
 
