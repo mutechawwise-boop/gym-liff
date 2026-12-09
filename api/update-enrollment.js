@@ -573,6 +573,9 @@ if (shouldActivateNow) {
       headers,
       body: JSON.stringify({
         member_status: "active",
+        expiry_7_day_notified_at: null,
+        expiry_1_day_notified_at: null,
+        expiry_expired_notified_at: null,
         membership_plan: membershipPlan,
         membership_start_date:
   membershipStartDate,
