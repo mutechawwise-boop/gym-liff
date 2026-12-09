@@ -1028,6 +1028,9 @@ if (isDropIn) {
     await existingMemberResponse.json();
 
   const memberPayload = {
+    expiry_7_day_notified_at: null,
+    expiry_1_day_notified_at: null,
+    expiry_expired_notified_at: null,
     line_user_id:
       registration.line_user_id,
 
