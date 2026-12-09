@@ -346,18 +346,28 @@ async function db(path, method = "GET", body, prefer = "return=representation") 
   return r.status === 204 ? [] : await r.json();
 }
 const errText = e => String(e?.message || e).slice(0,500);
-async function notify(member, type, column, days, finished, results) {
-  if (member[column]) return;
+// Legacy timestamps only suppress reminders belonging to the current cycle.
+function notifiedInCycle(member, column) {
+  const value = member[column];
+  if (!value) return false;
+  if (!member.membership_start_date) return true; // ambiguous legacy data: do not resend
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return true;
+  const local = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+  return local >= member.membership_start_date;
+}
+async function notify(member, type, column, days, finished, results, manual = false) {
+  if (notifiedInCycle(member,column)) return;
   const key = [member.id, member.membership_plan, member.membership_start_date, member.membership_expiry_date, type].join(":");
   const filter = `membership_notification_logs?notification_key=eq.${encodeURIComponent(key)}`;
   const name = member.nickname || member.full_name || "สมาชิก";
   let language = "th";
   const registrations = await db(`member_registration?member_id=eq.${member.id}&select=preferred_language&order=id.desc&limit=1`).catch(()=>[]);
   if (registrations[0]?.preferred_language === "en") language = "en";
-  const payload = {run_id:results.runId,member_id:member.id,member_nickname:name,membership_plan:member.membership_plan,expiry_date:member.membership_expiry_date,notification_type:type,notification_key:key,language,status:"pending"};
+  const payload = {run_id:results.runId,member_id:member.id,member_nickname:name,membership_plan:member.membership_plan,expiry_date:member.membership_expiry_date,notification_type:type,notification_key:key,language,status:"pending",...(manual?{error_message:"รอตรวจสอบ: ไม่พบประวัติแจ้งหมดอายุรอบปัจจุบัน"}:{})};
   await db("membership_notification_logs?on_conflict=notification_key", "POST", payload, "resolution=ignore-duplicates,return=representation");
   const existing = (await db(filter))[0];
-  if (!existing || existing.status !== "pending") return;
+  if (!existing || existing.status !== "pending" || manual || existing.error_message) return;
   const claimed = await db(filter+"&status=eq.pending","PATCH",{status:"sending",run_id:results.runId,attempt_count:existing.attempt_count+1,updated_at:new Date().toISOString(),error_message:null});
   if (!claimed.length) return;
   if (!member.line_user_id) {
@@ -375,7 +385,7 @@ async function notify(member, type, column, days, finished, results) {
   // Keep sending state if persistence fails after LINE accepted; do not blindly retry.
   await db(filter,"PATCH",{status:"sent",sent_at:new Date().toISOString(),updated_at:new Date().toISOString()});
   results[type === "expired" ? "sentExpired" : type === "1_day" ? "sent1Day" : "sent7Days"]++;
-  await updateNotificationDate(member.id,column);
+  await db(`members?id=eq.${member.id}&membership_plan=eq.${encodeURIComponent(member.membership_plan)}&membership_start_date=${member.membership_start_date?"eq."+encodeURIComponent(member.membership_start_date):"is.null"}&membership_expiry_date=eq.${encodeURIComponent(member.membership_expiry_date)}`,"PATCH",{[column]:new Date().toISOString()});
 }
 async function checkCurrentMemberships(today, results) {
   const members = [];
@@ -399,7 +409,7 @@ async function checkCurrentMemberships(today, results) {
       if(days<=0||finished){
         if(member.member_status!=="inactive") await updateMember(member.id,{member_status:"inactive"});
         results.expiredMembers++;
-        await notify(member,"expired","expiry_expired_notified_at",days,finished,results);
+        await notify(member,"expired","expiry_expired_notified_at",days,finished,results,days<0 || member.member_status==="inactive");
       }else{
         if(member.member_status!=="active") await updateMember(member.id,{member_status:"active"});
         if(days===1) await notify(member,"1_day","expiry_1_day_notified_at",days,false,results);
