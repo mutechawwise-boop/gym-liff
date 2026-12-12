@@ -724,6 +724,16 @@
   </div>
 </header>
 
+<section id="c5Personal" class="card" hidden aria-label="หน้าสรุปส่วนตัว Coach">
+  <div class="c5-head"><small>MY COACH DASHBOARD · C5.1</small><h2 id="c5Name">การทำงานของฉัน</h2><p>ภาพรวมการสอนส่วนตัว</p></div>
+  <nav class="c5-nav" aria-label="เมนูส่วนตัว"><button type="button" data-c5="home" aria-pressed="true">หน้าหลัก</button><button type="button" data-c5="work" aria-pressed="false">การสอน</button><button type="button" data-c5="pay" aria-pressed="false">ค่าตอบแทน</button></nav>
+  <div id="c5Home"><p id="c5Period"></p><div class="c5-grid"><div>คลาสทั้งหมด<strong id="c5Total">—</strong></div><div>คลาสปกติ<strong id="c5Regular">—</strong></div><div>พิเศษ / Private<strong id="c5Private">—</strong></div></div><p id="c5Status" role="status"></p><button type="button" data-c5-jump="coachHistorySection">ดูประวัติ / เปลี่ยนเดือนและสาขา</button></div>
+  <div id="c5Work" hidden><p>เลือกงานที่ต้องการทำ</p><div class="c5-links"><button type="button" data-c5-jump="coachWorkCard">ลงเวลาเช็กอินการสอน</button><button type="button" data-c5-jump="monthlyScheduleSection">เช็กชื่อสมาชิก</button><button type="button" data-c5-jump="coachHistorySection">ประวัติการสอน / ขอแก้ไข</button></div></div>
+  <div id="c5Pay" hidden><h3>ค่าตอบแทนของฉัน</h3><p>กำลังเตรียมระบบแสดงค่าตอบแทนส่วนตัว ยังไม่เปิดใช้งานใน C5.1</p></div>
+</section>
+<style>
+#c5Personal[hidden],#c5Personal [hidden]{display:none!important}#c5Personal{scroll-margin-top:16px;margin-bottom:18px}#c5Personal .c5-head{background:#202124;color:white;border-radius:16px;padding:20px}#c5Personal .c5-head h2{color:white;margin:8px 0}#c5Personal .c5-head p{margin:0;color:#d1d5db}#c5Personal .c5-nav,#c5Personal .c5-grid,#c5Personal .c5-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}#c5Personal button{width:100%;min-width:0;white-space:normal;margin:0;border-radius:10px;padding:12px 8px;font-size:14px}#c5Personal .c5-nav button{background:#eef0f3;color:#202124;border:1px solid #d9dde3}#c5Personal .c5-nav button[aria-pressed=true]{background:#202124;color:white}#c5Personal .c5-grid>div{background:#f5f6f8;border:1px solid #e2e5e9;border-radius:12px;padding:12px;font-size:13px;overflow-wrap:anywhere}#c5Personal .c5-grid strong{display:block;font-size:28px;margin-top:8px;color:#202124}#c5Personal #c5Period,#c5Personal #c5Status{font-size:13px;color:#475569}@media(max-width:480px){#c5Personal .c5-links{grid-template-columns:1fr}#c5Personal .c5-grid>div{padding:8px}#c5Personal .c5-grid strong{font-size:24px}}
+</style>
 <nav class="quick-nav">
   <a href="#dashboardSection">
     📊 Dashboard
@@ -4093,6 +4103,31 @@ async function loadOwnerCoachReview() {
   } catch (error) { message.textContent = error.message; }
 }
 document.getElementById("ownerCoachReviewRefresh").addEventListener("click", loadOwnerCoachReview);
+
+
+function c5Init() {
+  const root=document.getElementById('c5Personal');
+  const byId=id=>document.getElementById(id);
+  const sync=()=>{
+    const session=sessionStorage.getItem('gambitCoachSession');
+    root.hidden=!session;
+    if(!session){for(const id of ['c5Total','c5Regular','c5Private'])byId(id).textContent='—';byId('c5Name').textContent='การทำงานของฉัน';return;}
+    byId('c5Name').textContent='Coach '+(sessionStorage.getItem('gambitCoachDisplayName')||'');
+    const month=byId('coachHistoryMonth'), branch=byId('coachHistoryBranch');
+    const date=month.value?new Date(month.value+'-01T12:00:00+07:00'):null;
+    byId('c5Period').textContent=(date?new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric',timeZone:'Asia/Bangkok'}).format(date):'')+' · '+(branch.selectedOptions[0]?.textContent||'ทุกสาขา');
+    for(const [dest,src] of [['c5Total','coachHistoryTotal'],['c5Regular','coachHistoryRegular'],['c5Private','coachHistoryPrivate']])byId(dest).textContent=byId(src).textContent;
+    byId('c5Status').textContent=byId('coachHistoryMessage').textContent;
+  };
+  const selectTab=tab=>{for(const name of ['home','work','pay']){byId('c5'+name[0].toUpperCase()+name.slice(1)).hidden=name!==tab;root.querySelector('[data-c5="'+name+'"]').setAttribute('aria-pressed',String(name===tab));}};
+  root.addEventListener('click',e=>{const btn=e.target.closest('button');if(!btn)return;if(btn.dataset.c5)selectTab(btn.dataset.c5);if(btn.dataset.c5Jump)byId(btn.dataset.c5Jump)?.scrollIntoView({behavior:'smooth',block:'start'});});
+  const observer=new MutationObserver(sync);
+  for(const id of ['coachHistoryTotal','coachHistoryRegular','coachHistoryPrivate','coachHistoryMessage','coachHistoryBranch','coachSignedInName'])observer.observe(byId(id),{childList:true,subtree:true,characterData:true});
+  observer.observe(byId('adminArea'),{attributes:true,attributeFilter:['style']});
+  for(const id of ['coachHistoryMonth','coachHistoryBranch'])byId(id).addEventListener('change',sync);
+  sync();
+}
+c5Init();
 
 function applyRole() {
   loadOwnerCoachReview().catch(console.error);
