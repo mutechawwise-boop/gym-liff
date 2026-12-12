@@ -1022,19 +1022,27 @@ if (url.searchParams.get("mode") === "finance") {
     "finance_opening_balance"
   ];
 
-  const results = await Promise.all(
-    tables.map(async (table) => {
-      const response = await supabase.request(
-        `${table}?select=*`
-      );
-
-      if (!response.ok) {
-        throw new Error(`โหลด ${table} ไม่สำเร็จ`);
-      }
-
-      return response.json();
-    })
-  );
+  async function financeRows(path) {
+    const rows = [];
+    for (let offset=0; offset<100000; offset+=500) {
+      const response=await supabase.request(`${path}&order=id.asc&limit=500&offset=${offset}`);
+      if (!response.ok) throw new Error("โหลดข้อมูลบัญชีไม่สำเร็จ");
+      const batch=await response.json();
+      if (!Array.isArray(batch)) throw new Error("ข้อมูลบัญชีไม่ถูกต้อง");
+      rows.push(...batch);
+      if(batch.length<500) return rows;
+    }
+    throw new Error("ข้อมูลบัญชีเกินขีดจำกัด");
+  }
+  const results = await Promise.all(tables.map(table=>financeRows(`${table}?select=*`)));
+  let balanceMemberPayments=null;
+  try {
+    const [registrations, renewals]=await Promise.all([
+      financeRows("member_registration?select=id,payment_amount,payment_method,approved_at&registration_status=eq.approved"),
+      financeRows("membership_transactions?select=id,amount,payment_method,approved_at&transaction_type=eq.renewal&payment_status=eq.paid")
+    ]);
+    balanceMemberPayments=[...registrations.map(r=>({amount:r.payment_amount,method:r.payment_method,date:r.approved_at})),...renewals.map(r=>({amount:r.amount,method:r.payment_method,date:r.approved_at}))];
+  } catch(e) { console.error("Balance membership history unavailable",e); }
 
   return json({
     success: true,
@@ -1042,7 +1050,8 @@ if (url.searchParams.get("mode") === "finance") {
     entries: results[1],
     installments: results[2],
     payments: results[3],
-    openingBalance: results[4][0] || null
+    openingBalance: results[4][0] || null,
+    balanceMemberPayments
   });
 }
 if (url.searchParams.get("mode") === "auth") {
