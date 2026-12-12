@@ -503,6 +503,9 @@
 <p style="color:#666;font-size:13px">รายการเตือนล่วงหน้าที่ตกหล่นไม่ต้องส่งย้อนหลัง · ส่งได้เฉพาะรายการหมดอายุที่รอตรวจสอบหรือส่งไม่สำเร็จ</p>
 </section>
 
+<style>
+.coach-modern label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:#475569}.coach-modern select,.coach-modern input:not([type=checkbox]):not([type=hidden]){box-sizing:border-box;min-height:44px;border:1px solid #cbd5e1;border-radius:9px;padding:9px 12px;background:white;color:#172330;font:inherit;width:100%}.coach-modern button{border:0;border-radius:9px;padding:11px 16px;background:#202124;color:white;font:inherit;cursor:pointer}.coach-modern button:disabled{opacity:.55}.coach-modern #ccForm:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;align-items:end}.coach-modern #ccRates{grid-column:1/-1}.coach-modern #ccRates label{flex-direction:row;flex-wrap:wrap}.coach-modern #ccHistory p{background:#f5f6f8;padding:12px;border-radius:8px}.coach-modern #ccCoach{max-width:420px}.coach-modern #ccLoad{margin-bottom:12px}.coach-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}.coach-summary-grid>div{padding:14px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc}.coach-summary-grid strong{display:block;font-size:28px;color:#172330}.coach-summary-grid span{font-size:13px;color:#475569}.coach-modern details{margin:12px 0 24px;border:1px solid #e2e8f0;border-radius:10px;padding:12px;overflow:auto}.coach-modern summary{cursor:pointer;font-weight:600}.coach-modern table{min-width:650px}.coach-modern th{background:#f1f5f9}@media(max-width:520px){.coach-summary-grid>div{padding:8px}.coach-summary-grid strong{font-size:22px}}
+</style>
 <section id="coachWorkspace" class="owner-card" style="display:none" aria-label="จัดการ Coach">
 <header style="margin-bottom:18px"><h2>🥋 จัดการ Coach</h2><p>คำขอสมัคร · สิทธิ์การใช้งาน · เวลาเข้างานและออกงาน</p></header>
 <section id="coachAccessManager" style="margin:22px auto;max-width:900px;padding:20px;border:1px solid #ddd;border-radius:14px;background:#fff">
@@ -511,8 +514,9 @@
 <button id="coachAccessRefresh" type="button" style="width:auto">โหลดรายชื่อ Coach</button>
 <div id="coachAccessRows" aria-live="polite"></div>
 </section>
-<section style="margin:22px auto;max-width:900px;padding:20px;border:1px solid #ddd;border-radius:14px;background:white">
-<h2>ตั้งค่าค่าตอบแทน Coach</h2><button type="button" id="ccLoad" style="width:auto">โหลดรายชื่อ Coach</button>
+<section id="coachWorkOwnerReport" class="coach-modern" style="max-width:1050px;margin:20px auto;padding:20px;background:#fff;border:1px solid #ddd;border-radius:14px"><h2>⏱️ รายงาน Coach รายบุคคล / รายเดือน</h2><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end"><input id="coachReportMonth" type="hidden"><label>เดือน<select id="coachMonthChoice"></select></label><label>ปี พ.ศ.<select id="coachYearChoice"></select></label><label>สาขา <select id="coachReportBranch"><option value="">ทุกสาขา</option></select></label><label>Coach <select id="coachReportPerson"><option value="">ทุกคน</option></select></label><button type="button" id="coachReportLoad" style="width:auto">โหลดรายงาน</button><button type="button" id="coachReportExcel" style="width:auto;background:#137c47;color:white;border:0;border-radius:8px;padding:10px 14px">⬇ Excel (.xlsx)</button><button type="button" id="coachReportPdf" style="width:auto;background:#a52a2a;color:white;border:0;border-radius:8px;padding:10px 14px">⬇ PDF</button></div><p id="coachExportStatus" role="status" style="font-size:13px;color:#555;margin:10px 0">เลือกเดือน ปี และ Coach เพื่อดูสรุปอัตโนมัติ · PDF ใช้เมนูบันทึกเป็น PDF ในหน้าพิมพ์</p><div id="coachReportRows" style="margin-top:14px;overflow-x:auto"></div></section>
+<section id="coachCompensationPanel" class="coach-modern" style="margin:22px auto;max-width:1050px;padding:20px;border:1px solid #ddd;border-radius:14px;background:white">
+<h2>ตั้งค่าค่าตอบแทน Coach</h2><p>อัตราประจำและประวัติการเปลี่ยนแปลง</p><button type="button" id="ccLoad" style="width:auto">โหลดรายชื่อ Coach</button>
 <label>Coach <select id="ccCoach"><option value="">เลือก Coach</option></select></label><p id="ccStatus" role="status"></p>
 <form id="ccForm" hidden><label>รูปแบบ <select id="ccType"><option value="salary">เงินเดือน</option><option value="class">รายคลาส</option><option value="both">เงินเดือน + รายคลาส</option></select></label>
 <label id="ccSalaryLabel">เงินเดือน (บาท) <input id="ccSalary" type="number" min="0" max="9999999999.99" step="0.01" value="0"></label>
@@ -538,7 +542,7 @@ form.onsubmit=async e=>{e.preventDefault();if(!loaded||loaded!==coach.value)retu
 <p id="coachRequestFeedback" role="status" aria-live="polite" style="margin:12px 0;color:#555"></p>
 <div id="coachRequestRows" style="overflow-x:auto"></div>
 </section>
-<section id="coachWorkOwnerReport" style="max-width:1050px;margin:20px auto;padding:20px;background:#fff;border:1px solid #ddd;border-radius:14px"><h2>⏱️ รายงาน Coach รายบุคคล / รายเดือน</h2><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label>เดือน <input id="coachReportMonth" type="month"></label><label>สาขา <select id="coachReportBranch"><option value="">ทุกสาขา</option></select></label><label>Coach <select id="coachReportPerson"><option value="">ทุกคน</option></select></label><button type="button" id="coachReportLoad" style="width:auto">โหลดรายงาน</button><button type="button" id="coachReportExcel" style="width:auto;background:#137c47;color:white;border:0;border-radius:8px;padding:10px 14px">⬇ Excel (.xlsx)</button><button type="button" id="coachReportPdf" style="width:auto;background:#a52a2a;color:white;border:0;border-radius:8px;padding:10px 14px">⬇ PDF</button></div><p id="coachExportStatus" role="status" style="font-size:13px;color:#555;margin:10px 0">เลือกเดือนและ Coach แล้วกดส่งออกได้ทันที · PDF ใช้เมนูบันทึกเป็น PDF ในหน้าพิมพ์</p><div id="coachReportRows" style="margin-top:14px;overflow-x:auto"></div></section>
+
 </section>
 
     <section id="todayOverview" class="owner-card">
@@ -3295,26 +3299,36 @@ startOwnerDashboard();
 <script>(function(){
  const month=document.getElementById("coachReportMonth"),person=document.getElementById("coachReportPerson"),branch=document.getElementById("coachReportBranch"),out=document.getElementById("coachReportRows");
  async function loadBranches(){try{const key=sessionStorage.getItem("gambitAdminKey")||"";const r=await fetch("/api/admin-dashboard?mode=coach-attendance&view=branches",{headers:{"x-admin-key":key},cache:"no-store"});const d=await r.json();if(!r.ok||!d.success||!Array.isArray(d.branches))throw Error(d.error||"API ไม่ส่งรายชื่อสาขา");const previous=branch.value;branch.replaceChildren(new Option("ทุกสาขา",""));branchNames.clear();for(const b of d.branches){branchNames.set(String(b.id),b.name);branch.add(new Option(b.name,String(b.id)));}branch.value=previous;}catch(e){document.getElementById("coachExportStatus").textContent="โหลดตัวเลือกสาขาไม่ได้: "+e.message;}}
- loadBranches();
- month.value=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit"}).format(new Date()).slice(0,7);
  const branchNames=new Map();
+ const monthChoice=document.getElementById('coachMonthChoice'),yearChoice=document.getElementById('coachYearChoice');
+ const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit'}).format(new Date());
+ const [currentYear,currentMonth]=now.split('-').map(Number);
+ for(let m=1;m<=12;m++)monthChoice.add(new Option(new Intl.DateTimeFormat('th-TH',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2020,m-1,1))),String(m).padStart(2,'0')));
+ for(let y=currentYear-10;y<=currentYear+15;y++)yearChoice.add(new Option(String(y+543),String(y)));
+ monthChoice.value=String(currentMonth).padStart(2,'0');yearChoice.value=String(currentYear);month.value=yearChoice.value+'-'+monthChoice.value;
+ let reportSeq=0,initialized=false;
  const branchLabel=id=>branchNames.get(String(id))||("สาขา #"+String(id??"-"));
  const time=v=>v?new Date(v).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit"}):"—";
  const fmtDate=v=>new Date(v+"T12:00:00Z").toLocaleDateString("th-TH",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
  const add=(tag,txt,parent)=>{const el=document.createElement(tag);el.textContent=txt;parent.appendChild(el);return el;};
- async function fetchReport(){out.textContent="กำลังโหลด...";try{
+ async function fetchReport(){const seq=++reportSeq;out.textContent="กำลังโหลด...";try{
  const key=sessionStorage.getItem("gambitAdminKey")||"",headers={"x-admin-key":key};
  const a=await fetch("/api/admin-dashboard?mode=coach-access",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({action:"list"})}),c=await a.json();if(!a.ok||!c.success)throw Error(c.error||"โหลดรายชื่อ Coach ไม่สำเร็จ");
+ if(seq!==reportSeq)return;
  const old=person.value;person.replaceChildren(new Option("ทุกคน",""));for(const coach of c.coaches||[])person.add(new Option(coach.display_name,String(coach.id)));person.value=old;
  const url="/api/admin-dashboard?mode=coach-attendance&view=monthly&month="+encodeURIComponent(month.value)+(person.value?"&coach_id="+encodeURIComponent(person.value):"")+(branch.value?"&branch_id="+encodeURIComponent(branch.value):"");
  const b=await fetch(url,{headers}),d=await b.json();if(!b.ok||!d.success)throw Error(d.error||"โหลดรายงานไม่สำเร็จ");
+ if(seq!==reportSeq)return;
  const names=new Map((c.coaches||[]).map(x=>[String(x.id),x.display_name])),groups=new Map();for(const r of d.records||[]){const id=String(r.coach_id);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(r)}
- out.replaceChildren();if(!groups.size){out.textContent="ไม่มีคลาสที่เช็กอินในเดือนนี้";return}
- for(const [id,rows] of groups){const regular=rows.filter(r=>r.kind==="regular").length,priv=rows.length-regular;
- add("h3",(names.get(id)||"Coach #"+id)+" — รวม "+rows.length+" คลาส (ปกติ "+regular+" / Private "+priv+")",out);
+ out.replaceChildren();if(person.value&&!groups.has(person.value))groups.set(person.value,[]);
+ if(!groups.size){out.textContent="ไม่มีคลาสที่เช็กอินในเดือนนี้";return}
+ for(const [id,rows] of groups){const regular=rows.filter(r=>r.kind==="regular").length,priv=rows.filter(r=>r.kind==="private").length;
+ add("h3",names.get(id)||"Coach #"+id,out);
+ const grid=add('div','',out);grid.className='coach-summary-grid';for(const [label,value] of [['คลาสทั้งหมด',rows.length],['คลาสปกติ',regular],['คลาสพิเศษ / Private',priv]]){const card=add('div','',grid);add('span',label,card);add('strong',String(value),card);}
+ const detail=add('details','',out);add('summary','ดูรายละเอียดการสอน ('+rows.length+' คลาส)',detail);
  const table=document.createElement("table");table.style.cssText="width:100%;border-collapse:collapse;margin:10px 0 25px";const head=document.createElement("tr");for(const x of ["วันที่","ประเภท","ชื่อคลาส","สาขา","เวลาเริ่ม","เวลาเช็กอิน"]){const th=add("th",x,head);th.style.cssText="text-align:left;padding:8px;border-bottom:1px solid #ddd"}table.appendChild(head);
- for(const r of rows){const tr=document.createElement("tr");for(const x of [fmtDate(r.work_date),r.kind==="private"?"Private":"ปกติ",r.class_name,branchLabel(r.branch_id),String(r.scheduled_start_time||"").slice(0,5),time(r.checked_in_at)]){const td=add("td",x,tr);td.style.cssText="padding:8px;border-bottom:1px solid #eee"}table.appendChild(tr)}out.appendChild(table)}
- }catch(e){out.textContent=e.message}}
+ for(const r of rows){const tr=document.createElement("tr");for(const x of [fmtDate(r.work_date),r.kind==="private"?"Private":"ปกติ",r.class_name,branchLabel(r.branch_id),String(r.scheduled_start_time||"").slice(0,5),time(r.checked_in_at)]){const td=add("td",x,tr);td.style.cssText="padding:8px;border-bottom:1px solid #eee"}table.appendChild(tr)}detail.appendChild(table)}
+ }catch(e){if(seq===reportSeq)out.textContent=e.message}}
 
  // Export always re-fetches the currently selected month/coach; no stale on-screen snapshot.
  const status=document.getElementById("coachExportStatus");
@@ -3384,7 +3398,10 @@ startOwnerDashboard();
    finally{pdfButton.disabled=false;}
  });
  document.getElementById("coachReportLoad").addEventListener("click",fetchReport);
- branch.addEventListener("change",()=>{out.textContent="เปลี่ยนสาขาแล้ว กดโหลดรายงานเพื่อดูข้อมูล";});
+ branch.addEventListener('change',fetchReport);person.addEventListener('change',()=>{const cc=document.getElementById('ccCoach');if(cc&&[...cc.options].some(o=>o.value===person.value)){cc.value=person.value;cc.dispatchEvent(new Event('change'));}fetchReport();});
+ for(const el of [monthChoice,yearChoice])el.addEventListener('change',()=>{month.value=yearChoice.value+'-'+monthChoice.value;fetchReport();});
+ async function initCoachReport(){if(location.hash!=='#coachWorkspace'||initialized||!sessionStorage.getItem('gambitAdminKey'))return;initialized=true;await loadBranches();await fetchReport();document.getElementById('ccLoad').click();}
+ window.addEventListener('hashchange',initCoachReport);initCoachReport();
 })();</script>
 <script>
 (function () {
