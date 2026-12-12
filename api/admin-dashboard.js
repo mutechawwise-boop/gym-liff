@@ -796,6 +796,14 @@ if (url.searchParams.get("mode") !== "finance") {
 
 const body = await request.json();
 
+if (["edit_entry", "cancel_entry"].includes(body?.action)) {
+  const id = Number(body.entry_id);
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof body.expected_updated_at !== "string" || !body.data || typeof body.data !== "object") return json({success:false,error:"ข้อมูลไม่ถูกต้อง"},400);
+  const r = await supabase.request("rpc/finance_manage_entry", {method:"POST",body:JSON.stringify({p_id:id,p_action:body.action === "edit_entry" ? "edit" : "cancel",p_expected_updated_at:body.expected_updated_at,p_data:body.data})});
+  if (!r.ok) { const err=await r.json().catch(()=>({})); return json({success:false,error:err.code === "P0001" ? err.message : "จัดการรายการไม่สำเร็จ กรุณาตรวจสอบฐานข้อมูล"},400); }
+  return json({success:true});
+}
+
 // Owner-only: record actual cash/bank movement through the database RPC.
 if (body?.action === "record_payment") {
   const entryId = Number(body.entry_id);
