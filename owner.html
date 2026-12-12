@@ -427,7 +427,7 @@
 .finance-history-print:hover{background:#f0f0f0}
 
 .finance-pay-button{padding:7px 11px;border:0;border-radius:8px;background:#111;color:#fff;font-weight:700;cursor:pointer;white-space:nowrap}
-.finance-pay-button:disabled{background:#aaa;cursor:not-allowed}
+.finance-ledger-detail{margin-top:8px;color:#222;font-size:13px;min-width:160px}.finance-ledger-detail summary{cursor:pointer;font-weight:700;color:#222}.finance-ledger-detail ul{padding-left:18px;margin:8px 0}.finance-ledger-amount{display:block;font-size:12px;margin-top:5px;color:#444}.finance-pay-button:disabled{background:#aaa;cursor:not-allowed}
 .finance-pay-modal{position:fixed;inset:0;z-index:9999;background:#0009;display:flex;align-items:center;justify-content:center;padding:15px}
 .finance-pay-modal[hidden]{display:none}
 .finance-pay-dialog{width:100%;max-width:480px;max-height:90vh;overflow:auto;padding:22px;background:#fff;border-radius:16px;box-shadow:0 15px 55px #0004}
@@ -956,7 +956,7 @@
                 <label><input type="radio" name="financePaymentChoice" value="pending" checked> ยังไม่ชำระ</label>
                 <label><input type="radio" name="financePaymentChoice" value="cash"> เงินสด</label>
                 <label><input type="radio" name="financePaymentChoice" value="transfer"> เงินโอน</label>
-              </div><p class="finance-muted">เลือกเงินสดหรือเงินโอนเพื่อบันทึกการชำระจริงพร้อมกับสร้างรายการ (สามารถเลือกยังไม่ชำระได้)</p>
+              </div><p class="finance-muted">เลือกเงินสดหรือเงินโอนเพื่อบันทึกการชำระเต็มจำนวนตามวันที่ตั้งรายการ หากต้องการแบ่งชำระหรือใช้วันชำระอื่น ให้เลือกยังไม่ชำระแล้วบันทึกชำระจากตาราง</p>
             </div>
           </div>
           <div class="finance-form-actions"><button type="submit" id="financeSaveButton">บันทึกรายการ</button><button type="button" class="finance-print-button" id="financePrintButton">พิมพ์เอกสารฉบับร่าง</button><span id="financeFormMessage" class="finance-form-message" role="status"></span></div>
@@ -965,7 +965,7 @@
           <h3>รายการบัญชีทั่วไป</h3>
           <div class="finance-filter"><button type="button" id="financeRefreshButton">รีเฟรชรายการ</button></div>
           <p id="financeLoadMessage" class="finance-muted" role="status">กำลังโหลดข้อมูล...</p>
-          <div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>วันที่</th><th>ประเภท / หมวด</th><th>รายละเอียด</th><th>คู่ค้า</th><th>จำนวนเงิน</th><th>สถานะ</th><th>ชำระเงิน</th><th>เอกสาร</th></tr></thead><tbody id="financeEntriesBody"><tr><td colspan="7">กำลังโหลด...</td></tr></tbody></table></div>
+          <div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>วันที่</th><th>ประเภท / หมวด</th><th>รายละเอียด</th><th>คู่ค้า</th><th>จำนวนเงิน</th><th>สถานะ</th><th>ชำระเงิน</th><th>เอกสาร</th></tr></thead><tbody id="financeEntriesBody"><tr><td colspan="8">กำลังโหลด...</td></tr></tbody></table></div>
         </div>
       </div>
     </section>
@@ -2671,6 +2671,11 @@ function renderFinanceEntries() {
     const row = financeUI.tbody.insertRow();
     const cells = [e.entry_date || "-", `${e.entry_type === "income" ? "รายรับ" : "รายจ่าย"} / ${categories.get(String(e.category_id)) || "-"}`, e.description || "-", e.counterparty_name || "-", financeMoney(e.total_amount), financeStatus(e)];
     for (const value of cells) row.insertCell().textContent = value;
+    const paid = financePaidAmount(e.id);
+    const amountCell = row.cells[4];
+    for (const label of [`ชำระแล้ว ${financeMoney(paid)}`, `คงค้าง ${financeMoney(Math.max(0, Number(e.total_amount)-paid))}`]) {
+      const line = document.createElement('span'); line.className = 'finance-ledger-amount'; line.textContent = label; amountCell.appendChild(line);
+    }
     const payCell = row.insertCell();
     const remainingAmount = Math.max(0, Number(e.total_amount) - financePaidAmount(e.id));
     const payButton = document.createElement('button');
@@ -2679,6 +2684,19 @@ function renderFinanceEntries() {
     payButton.disabled = remainingAmount < 0.005;
     payButton.addEventListener('click', () => openFinancePay(e));
     payCell.appendChild(payButton);
+    const history = document.createElement('details'); history.className = 'finance-ledger-detail';
+    const records = financeData.payments.filter(p => String(p.entry_id) === String(e.id)).sort((a,b)=>String(b.payment_date||'').localeCompare(String(a.payment_date||'')) || Number(b.id)-Number(a.id));
+    const summary = document.createElement('summary'); summary.textContent = `ประวัติชำระ (${records.length})`; history.appendChild(summary);
+    const list = document.createElement('ul');
+    if (!records.length) { const li=document.createElement('li'); li.textContent='ยังไม่มีการชำระ'; list.appendChild(li); }
+    for (const payment of records) {
+      const li=document.createElement('li');
+      const method=({cash:'เงินสด',transfer:'เงินโอน',card:'บัตร',other:'อื่น ๆ'})[payment.payment_method] || 'ไม่ระบุ';
+      li.textContent=`${payment.payment_date || '-'} · ${method} · ${financeMoney(payment.amount)} บาท`;
+      if(payment.reference_number) { const ref=document.createElement('div'); ref.textContent=`อ้างอิง: ${payment.reference_number}`; li.appendChild(ref); }
+      list.appendChild(li);
+    }
+    history.appendChild(list); payCell.appendChild(history);
     const actionCell = row.insertCell();
     const printButton = document.createElement("button");
     printButton.type = "button";
@@ -2728,7 +2746,16 @@ financeUI.form.addEventListener("submit", async event => {
     });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.error || `HTTP ${response.status}`);
-    financeUI.message.textContent = `บันทึกสำเร็จ · เลขรายการ ${data.entry?.id ?? "-"}`;
+    let paymentWarning = '';
+    if (paymentChoice !== 'pending') {
+      try {
+        if (!data.entry?.id) throw new Error('ไม่พบเลขรายการ');
+        await financeRecordPayment(data.entry.id, amount, entryDate, paymentChoice);
+      } catch (error) {
+        paymentWarning = `สร้างรายการ #${data.entry?.id ?? '-'} แล้ว แต่ยังยืนยันการชำระไม่ได้: ${error.message} กรุณาตรวจสอบประวัติรายการก่อนบันทึกชำระเพิ่ม ห้ามสร้างรายการซ้ำ`;
+      }
+    }
+    financeUI.message.textContent = paymentWarning || `บันทึกสำเร็จ · เลขรายการ ${data.entry?.id ?? "-"}`;
     financeUI.form.reset(); financeUI.type.value = "income"; renderFinanceCategories();
     document.getElementById("financeEntryDate").value = financeLocalDate();
     financeUI.month.value = entryDate.slice(0,7);
