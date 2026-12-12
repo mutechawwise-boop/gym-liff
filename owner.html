@@ -911,6 +911,16 @@
       </div>
       <p class="finance-muted finance-balance-warning" id="financeSummaryNotice">รายรับสมาชิกเป็นยอดรับชำระแล้ว ส่วนรายการบัญชีทั่วไปเป็นยอดตั้งรายการ ยังไม่ใช่รายรับ–รายจ่ายที่ชำระจริงทั้งหมด จึงยังไม่ใช่กำไรหรือกระแสเงินสด</p>
       <details class="finance-breakdown" open>
+        <summary>กำหนดยอดเงินยกมา — 1 ธันวาคม 2569</summary>
+        <p>กรอกยอดเงินจริงก่อนเริ่มรับ–จ่ายวันที่ 1 ธันวาคม ไม่รวมรายการทดลองเดือนพฤศจิกายน</p>
+        <form id="financeOpeningForm">
+          <label>เงินสดยกมา (บาท) <input id="financeOpeningCash" type="number" min="0" max="999999999999.99" step="0.01" required></label>
+          <label>เงินในบัญชียกมา (บาท) <input id="financeOpeningBank" type="number" min="0" max="999999999999.99" step="0.01" required></label>
+          <button id="financeOpeningSave" type="submit" disabled>บันทึกยอดยกมา</button>
+        </form>
+        <p id="financeOpeningMessage" role="status">กำลังโหลดข้อมูล</p>
+      </details>
+      <details class="finance-breakdown" open>
         <summary>ดูที่มาของรายรับและรายจ่าย</summary>
         <div class="finance-breakdown-section">
           <h4>รายรับสมาชิก <small>แยกตามช่องทางรับเงิน</small></h4>
@@ -2520,6 +2530,26 @@ const financeUI = {
   loadMessage: document.getElementById("financeLoadMessage")
 };
 let financeData = {categories: [], entries: [], payments: [], installments: []};
+const openingForm=document.getElementById('financeOpeningForm');
+const openingCash=document.getElementById('financeOpeningCash');
+const openingBank=document.getElementById('financeOpeningBank');
+const openingSave=document.getElementById('financeOpeningSave');
+const openingMessage=document.getElementById('financeOpeningMessage');
+function renderFinanceOpening(row){
+  openingCash.disabled=openingBank.disabled=openingSave.disabled=!!row;
+  if(row){openingCash.value=row.cash;openingBank.value=row.bank;}
+  openingMessage.textContent=row?'บันทึกยอดยกมาแล้ว · เงินสด '+financeMoney(row.cash)+' บาท · เงินในบัญชี '+financeMoney(row.bank)+' บาท':'ยังไม่ได้กำหนดยอดยกมา';
+}
+openingForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(openingSave.disabled || !confirm('ยืนยันยอดเงินจริง ณ ต้นวันที่ 1 ธันวาคม 2569? บันทึกได้ครั้งเดียว'))return;
+  openingSave.disabled=true;
+  try{
+    const r=await fetch('/api/admin-dashboard?mode=finance',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},body:JSON.stringify({action:'set_opening_balance',cash:openingCash.value,bank:openingBank.value})});
+    const data=await r.json();if(!r.ok||!data.success)throw new Error(data.error||'บันทึกไม่สำเร็จ');
+    await loadFinanceEntries();
+  }catch(e){openingMessage.textContent=e.message+' · กรุณารีเฟรชรายการก่อนลองใหม่';}
+});
 let financeMemberMonthRevenue = null;
 let financeMemberPaymentHistory = [];
 const financeMoney = amount => Number(amount || 0).toLocaleString("th-TH", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -2739,12 +2769,14 @@ function renderFinanceEntries() {
   }
 }
 async function loadFinanceEntries() {
+  openingSave.disabled=true;
   financeUI.loadMessage.textContent = "กำลังโหลดรายการบัญชี...";
   try {
     const response = await fetch("/api/admin-dashboard?mode=finance", {headers:{"x-admin-key":sessionStorage.getItem("gambitAdminKey") || ""},cache:"no-store"});
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.error || `HTTP ${response.status}`);
     financeData = {categories:Array.isArray(data.categories)?data.categories:[], entries:Array.isArray(data.entries)?data.entries:[], payments:Array.isArray(data.payments)?data.payments:[], installments:Array.isArray(data.installments)?data.installments:[]};
+    renderFinanceOpening(data.openingBalance);
     renderFinanceCategories(); renderFinanceEntries(); renderOwnerReports();
     financeUI.loadMessage.textContent = `โหลดสำเร็จ · รายการทั้งหมด ${financeData.entries.length} รายการ`;
     if (reportYearlyData) renderYearlyReport();
