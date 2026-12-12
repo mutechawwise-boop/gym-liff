@@ -1046,10 +1046,10 @@ if (url.searchParams.get("mode") === "finance") {
   let balanceMemberPayments=null;
   try {
     const [registrations, renewals]=await Promise.all([
-      financeRows("member_registration?select=id,payment_amount,payment_method,approved_at&registration_status=eq.approved"),
-      financeRows("membership_transactions?select=id,amount,payment_method,approved_at&transaction_type=eq.renewal&payment_status=eq.paid")
+      financeRows("member_registration?select=id,member_id,nickname,first_name,last_name,membership_plan,payment_amount,payment_method,approved_at&registration_status=eq.approved"),
+      financeRows("membership_transactions?select=id,member_id,membership_plan,amount,payment_method,approved_at,members(nickname,full_name)&transaction_type=eq.renewal&payment_status=eq.paid")
     ]);
-    balanceMemberPayments=[...registrations.map(r=>({amount:r.payment_amount,method:r.payment_method,date:r.approved_at})),...renewals.map(r=>({amount:r.amount,method:r.payment_method,date:r.approved_at}))];
+    balanceMemberPayments=[...registrations.map(r=>({id:`registration-${r.id}`,memberId:r.member_id,name:r.nickname||[r.first_name,r.last_name].filter(Boolean).join(" "),plan:r.membership_plan,amount:r.payment_amount,method:r.payment_method,date:r.approved_at})),...renewals.map(r=>({id:`renewal-${r.id}`,memberId:r.member_id,name:r.members?.nickname||r.members?.full_name||"",plan:r.membership_plan,amount:r.amount,method:r.payment_method,date:r.approved_at}))];
   } catch(e) { console.error("Balance membership history unavailable",e); }
 
   return json({
