@@ -725,7 +725,7 @@
 </header>
 
 <section id="c5Personal" class="card" hidden aria-label="หน้าสรุปส่วนตัว Coach">
-  <div class="c5-head"><small>MY COACH DASHBOARD · C5.3</small><h2 id="c5Name">การทำงานของฉัน</h2><p>ภาพรวมการสอนส่วนตัว</p></div>
+  <div class="c5-head"><small>MY COACH DASHBOARD · C5.4</small><h2 id="c5Name">การทำงานของฉัน</h2><p>ภาพรวมการสอนส่วนตัว</p></div>
   <nav class="c5-nav" aria-label="เมนูส่วนตัว"><button type="button" data-c5="home" aria-pressed="true">หน้าหลัก</button><button type="button" data-c5="work" aria-pressed="false">การสอน</button><button type="button" data-c5="pay" aria-pressed="false">ค่าตอบแทน</button></nav>
   <div id="c5Home"><p id="c5Period"></p><div class="c5-grid"><div>คลาสทั้งหมด<strong id="c5Total">—</strong></div><div>คลาสปกติ<strong id="c5Regular">—</strong></div><div>พิเศษ / Private<strong id="c5Private">—</strong></div></div><p id="c5Status" role="status"></p><button type="button" data-c5-jump="coachHistorySection">ดูประวัติ / เปลี่ยนเดือนและสาขา</button></div>
   <div id="c5Work" hidden><p>เลือกงานที่ต้องการทำ</p><div class="c5-links"><button type="button" data-c5-jump="coachWorkCard">ลงเวลาเช็กอินการสอน</button><button type="button" data-c5-jump="monthlyScheduleSection">เช็กชื่อสมาชิก</button><button type="button" data-c5-jump="coachHistorySection">ประวัติการสอน / ขอแก้ไข</button></div></div>
@@ -4120,29 +4120,47 @@ function c5Init() {
     root.hidden=!session;
     if(!session){byId('c5PayResult').textContent='';for(const id of ['c5Total','c5Regular','c5Private'])byId(id).textContent='—';byId('c5Name').textContent='การทำงานของฉัน';return;}
     byId('c5Name').textContent='Coach '+(sessionStorage.getItem('gambitCoachDisplayName')||'');
+    if(typeof pickers!=='undefined'&&pickers.coachHistoryMonth)pickers.coachHistoryMonth();
     const month=byId('coachHistoryMonth'), branch=byId('coachHistoryBranch');
     const date=month.value?new Date(month.value+'-01T12:00:00+07:00'):null;
     byId('c5Period').textContent=(date?new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric',timeZone:'Asia/Bangkok'}).format(date):'')+' · '+(branch.selectedOptions[0]?.textContent||'ทุกสาขา');
     for(const [dest,src] of [['c5Total','coachHistoryTotal'],['c5Regular','coachHistoryRegular'],['c5Private','coachHistoryPrivate']])byId(dest).textContent=byId(src).textContent;
     byId('c5Status').textContent=byId('coachHistoryMessage').textContent;
   };
+  const months=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+  const pickers={};
+  function makePicker(id){
+    const input=byId(id), wrap=document.createElement('div'), m=document.createElement('select'), y=document.createElement('select');
+    wrap.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0';m.setAttribute('aria-label','เดือน');y.setAttribute('aria-label','ปี พ.ศ.');
+    months.forEach((name,i)=>m.add(new Option(name,String(i+1).padStart(2,'0'))));
+    for(let i=2000;i<=2099;i++)y.add(new Option(String(i+543),String(i)));
+    const refresh=()=>{const v=input.value||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit'}).format(new Date());y.value=v.slice(0,4);m.value=v.slice(5,7);};
+    for(const el of [m,y])el.addEventListener('change',()=>{input.value=y.value+'-'+m.value;input.dispatchEvent(new Event('change',{bubbles:true}));});
+    input.hidden=true;input.style.display='none';input.after(wrap);wrap.append(m,y);refresh();pickers[id]=refresh;
+  }
+  makePicker('coachHistoryMonth');makePicker('c5PayMonth');
   let paySeq=0;
   const payMonth=byId('c5PayMonth'), payResult=byId('c5PayResult');
   const loadPay=async()=>{
     const seq=++paySeq, token=sessionStorage.getItem('gambitCoachSession'), month=payMonth.value;
-    payResult.textContent='กำลังโหลดข้อมูล...';
+    pickers.c5PayMonth();payResult.textContent='กำลังโหลดข้อมูล...';
     if(!token||!month){payResult.textContent='กรุณาเข้าสู่ระบบและเลือกเดือน';return;}
     try{
-      const r=await fetch('/api/admin-dashboard?mode=my-coach-payroll&month='+encodeURIComponent(month),{headers:{'x-coach-session':token},cache:'no-store'}), d=await r.json();
+      const r=await fetch('/api/admin-dashboard?mode=my-coach-payroll&annual=1&month='+encodeURIComponent(month),{headers:{'x-coach-session':token},cache:'no-store'}), d=await r.json();
       if(seq!==paySeq||token!==sessionStorage.getItem('gambitCoachSession')||month!==payMonth.value)return;
       if(!r.ok||!d.success)throw Error(d.error||'โหลดข้อมูลไม่สำเร็จ');
-      if(!d.payroll){payResult.textContent='ยังไม่สรุปค่าตอบแทน';return;}
-      const p=d.payroll, fmt=v=>v==null?'—':Number(v).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
+      const fmt=v=>v==null?'—':Number(v).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท', history=d.history||[], p=d.payroll;
+      const status=p=>({paid:'จ่ายแล้ว',partial:'จ่ายบางส่วน',pending:'รอชำระ'})[p.status];
       payResult.replaceChildren();
-      const status=document.createElement('p');status.textContent=({paid:'จ่ายแล้ว',partial:'จ่ายบางส่วน',pending:'รอชำระ'})[p.status];payResult.append(status);
-      const grid=document.createElement('div');grid.className='c5-grid';
-      for(const [label,value] of [['ยอดตั้งจ่าย',p.total],['จ่ายแล้ว',p.paid],['ค้างชำระ',p.balance],['เงินเดือน',p.salary],['ค่าคลาสเสริม',p.extra]]){const box=document.createElement('div'), strong=document.createElement('strong');box.textContent=label;strong.textContent=fmt(value);box.append(strong);grid.append(box);}
-      payResult.append(grid);
+      const add=(parent,tag,value)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;};
+      const cards=(parent,items)=>{const grid=document.createElement('div');grid.className='c5-grid';for(const [label,value] of items){const box=add(grid,'div',label);add(box,'strong',fmt(value));}parent.append(grid);};
+      const detail=(parent,p)=>{add(parent,'p',status(p));cards(parent,[['ยอดตั้งจ่าย',p.total],['จ่ายแล้ว',p.paid],['ค้างชำระ',p.balance],['เงินเดือน',p.salary],['ค่าคลาสเสริม',p.extra]]);for(const payment of p.payments||[])add(parent,'p',`${payment.payment_date||'—'} · ${({cash:'เงินสด',transfer:'เงินโอน'})[payment.payment_method]||'ไม่ระบุ'} · ${fmt(payment.amount)}`);
+        if(p.voucher){const btn=add(parent,'button','พิมพ์ / บันทึก PDF ใบสำคัญจ่าย');btn.type='button';btn.onclick=()=>{if(token!==sessionStorage.getItem('gambitCoachSession'))return;const w=window.open('','_blank');if(!w){alert('กรุณาอนุญาต Pop-up');return;}w.opener=null;const doc=w.document;doc.title='ใบสำคัญจ่าย #'+p.id;const line=(tag,text)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e);};doc.body.style.cssText='font-family:Arial,sans-serif;margin:40px;color:#111';line('h1','GAMBIT JIUJITSU');line('h2','ใบสำคัญจ่าย #'+p.id);line('p',byId('c5Name').textContent+' · '+p.month);line('p','วันที่ตั้งรายการ: '+p.entry_date);line('p','ยอดชำระครบ: '+fmt(p.paid));for(const x of p.payments)line('p',`${x.payment_date||'—'} · ${({cash:'เงินสด',transfer:'เงินโอน'})[x.payment_method]||'ไม่ระบุ'} · ${fmt(x.amount)} · อ้างอิง ${x.reference_number||'—'}`);line('p','เอกสารจากข้อมูลการเงินที่บันทึกไว้ในระบบ');w.focus();w.print();};}
+      };
+      if(p)detail(payResult,p);else add(payResult,'p','ยังไม่สรุปค่าตอบแทน');
+      add(payResult,'h3','สรุปค่าตอบแทนปี '+(Number(month.slice(0,4))+543));cards(payResult,[['ยอดทั้งปี',history.reduce((a,p)=>a+p.total,0)],['ได้รับแล้ว',history.reduce((a,p)=>a+p.paid,0)],['ค้างชำระ',history.reduce((a,p)=>a+p.balance,0)]]);
+      for(let i=11;i>=0;i--){const item=history.find(p=>p.month===month.slice(0,4)+'-'+String(i+1).padStart(2,'0'));const row=document.createElement('details');row.style.cssText='border:1px solid #ddd;border-radius:10px;padding:12px;margin:8px 0';add(row,'summary',months[i]+' · '+(item?fmt(item.total)+' · '+status(item):'ยังไม่ตั้งยอด'));if(item)detail(row,item);payResult.append(row);}
+
     }catch(e){if(seq===paySeq&&token===sessionStorage.getItem('gambitCoachSession'))payResult.textContent=e.message||'โหลดข้อมูลไม่สำเร็จ';}
   };
   payMonth.addEventListener('change',loadPay);byId('c5PayRefresh').addEventListener('click',loadPay);
