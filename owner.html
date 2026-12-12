@@ -403,11 +403,13 @@
 .finance-compact-heading h2 {margin:0;font-size:23px;}
 .finance-compact-heading label {display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;}
 .finance-compact-heading input {border:1px solid #d6d9de;border-radius:9px;padding:8px 10px;font:inherit;max-width:190px;}
-.finance-main-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;}
+.finance-main-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 .finance-main-stat {border:1px solid #e4e6e9;border-radius:13px;background:#fafafa;padding:14px;min-width:0;}
 .finance-main-stat span {display:block;color:#4b5563;font-size:13px;font-weight:700;}
 .finance-main-stat strong {display:block;font-size:clamp(21px,2.3vw,29px);line-height:1.3;margin:6px 0;overflow-wrap:anywhere;}
-.finance-main-stat small {display:block;color:#6b7280;font-size:11px;line-height:1.4;}
+.finance-balance-total {grid-column:1/-1;}
+.finance-balance-value {color:#07843e;}
+.finance-main-stat small {white-space:pre-line;display:block;color:#6b7280;font-size:11px;line-height:1.4;}
 .finance-balance-warning {margin:11px 0 0;}
 .finance-legacy-details {margin-top:13px;border:1px solid #e5e7eb;border-radius:10px;padding:10px 13px;}
 .finance-legacy-details summary {cursor:pointer;font-size:13px;font-weight:700;}
@@ -903,11 +905,12 @@
           <span>รายจ่ายรวม</span><strong id="financeTotalExpense">—</strong><small>ยอดตั้งรายการรายจ่ายทั่วไป (ดูยอดจ่ายจริงด้านล่าง)</small>
         </article>
         <article class="finance-main-stat">
-          <span>เงินสดคงเหลือ</span><strong id="financeCashBalance">—</strong><small id="financeCashBalanceNote">รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
+          <span>เงินสดคงเหลือ</span><strong class="finance-balance-value" id="financeCashBalance">—</strong><small id="financeCashBalanceNote">รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
         </article>
         <article class="finance-main-stat">
-          <span>เงินในบัญชีคงเหลือ</span><strong id="financeBankBalance">—</strong><small id="financeBankBalanceNote">รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
+          <span>เงินในบัญชีคงเหลือ</span><strong class="finance-balance-value" id="financeBankBalance">—</strong><small id="financeBankBalanceNote">รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
         </article>
+        <article class="finance-main-stat finance-balance-total"><span>เงินคงเหลือรวม</span><strong id="financeCombinedBalance">—</strong><small>เงินสดคงเหลือ + เงินในบัญชีคงเหลือ</small></article>
       </div>
       <p class="finance-muted finance-balance-warning" id="financeSummaryNotice">รายรับสมาชิกเป็นยอดรับชำระแล้ว ส่วนรายการบัญชีทั่วไปเป็นยอดตั้งรายการ ยังไม่ใช่รายรับ–รายจ่ายที่ชำระจริงทั้งหมด จึงยังไม่ใช่กำไรหรือกระแสเงินสด</p>
       <details class="finance-breakdown" open>
@@ -2647,11 +2650,17 @@ function calculateFinanceBalances(source, month, today) {
   const cutoff=month===today.slice(0,7)?today:month+"-31";
   const cents=v=>{if(v===null||v===undefined||v===""||!Number.isFinite(Number(v))||Number(v)<0||!Number.isSafeInteger(Math.round(Number(v)*100)))throw new Error("พบจำนวนเงินไม่ถูกต้อง");return Math.round(Number(v)*100);};
   const balance={cash:cents(source.opening.cash),transfer:cents(source.opening.bank)};
+  const breakdown={cash:{opening:balance.cash,income:0,expense:0},transfer:{opening:balance.transfer,income:0,expense:0}};
   const apply=(date,method,amount,sign)=>{
     if(!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("พบรายการไม่มีวันที่ชำระ");
     if(date<"2026-12-01"||date>cutoff)return;
     if(method!=="cash"&&method!=="transfer")throw new Error("พบรายการไม่ระบุช่องทางชำระ");
-    balance[method]+=sign*cents(amount);
+    const value=cents(amount);
+    const b=breakdown[method];
+    if(date.slice(0,7)<month)b.opening+=sign*value;
+    else b[sign===1?"income":"expense"]+=value;
+    if(!Object.values(b).every(Number.isSafeInteger))throw new Error("ยอดเงินเกินขีดจำกัด");
+    balance[method]+=sign*value;
     if(!Number.isSafeInteger(balance[method]))throw new Error("ยอดเงินเกินขีดจำกัด");
   };
   for(const p of source.members){
@@ -2668,15 +2677,18 @@ function calculateFinanceBalances(source, month, today) {
     if(!e||!['income','expense'].includes(e.entry_type)||e.cancelled_at)throw new Error("พบประวัติชำระที่ต้องตรวจสอบ");
     apply(date,p.payment_method,p.amount,e.entry_type==='income'?1:-1);
   }
-  return {cash:balance.cash/100,bank:balance.transfer/100,cutoff};
+  if(!Number.isSafeInteger(balance.cash+balance.transfer))throw new Error("ยอดเงินรวมเกินขีดจำกัด");
+  return {cash:balance.cash/100,bank:balance.transfer/100,total:(balance.cash+balance.transfer)/100,breakdown,cutoff};
 }
 function renderFinanceBalances(month){
   let result=null,note;
   try{result=calculateFinanceBalances(financeBalanceSource,month,financeLocalDate());note="ยอดสะสมถึง "+(month===financeLocalDate().slice(0,7)?result.cutoff:"สิ้นเดือน "+month)+" · ยังไม่รวมการโอนภายใน";}catch(e){note=e.message;}
   for(const [id,key] of [["financeCashBalance","cash"],["financeBankBalance","bank"]]){
     document.getElementById(id).textContent=result?financeMoney(result[key]):"—";
-    document.getElementById(id+"Note").textContent=note;
+    const b=result?.breakdown[key==="cash"?"cash":"transfer"];
+    document.getElementById(id+"Note").textContent=b?`ยอดยกมา ${financeMoney(b.opening/100)}\n+ รับ${key==="cash"?"เงินสด":"เงินโอน"} ${financeMoney(b.income/100)}\n− จ่าย${key==="cash"?"เงินสด":"เงินโอน"} ${financeMoney(b.expense/100)}\n${note}`:note;
   }
+  document.getElementById("financeCombinedBalance").textContent=result?financeMoney(result.total)+" บาท":"—";
 }
 function renderFinanceEntries() {
   const month = financeUI.month.value;
