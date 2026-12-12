@@ -903,10 +903,10 @@
           <span>รายจ่ายรวม</span><strong id="financeTotalExpense">—</strong><small>ยอดตั้งรายการรายจ่ายทั่วไป (ดูยอดจ่ายจริงด้านล่าง)</small>
         </article>
         <article class="finance-main-stat">
-          <span>เงินสดคงเหลือ</span><strong id="financeCashBalance">—</strong><small>รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
+          <span>เงินสดคงเหลือ</span><strong id="financeCashBalance">—</strong><small id="financeCashBalanceNote">รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
         </article>
         <article class="finance-main-stat">
-          <span>เงินในบัญชีคงเหลือ</span><strong id="financeBankBalance">—</strong><small>รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
+          <span>เงินในบัญชีคงเหลือ</span><strong id="financeBankBalance">—</strong><small id="financeBankBalanceNote">รอกำหนดยอดยกมาและการเคลื่อนไหวเงินจริง</small>
         </article>
       </div>
       <p class="finance-muted finance-balance-warning" id="financeSummaryNotice">รายรับสมาชิกเป็นยอดรับชำระแล้ว ส่วนรายการบัญชีทั่วไปเป็นยอดตั้งรายการ ยังไม่ใช่รายรับ–รายจ่ายที่ชำระจริงทั้งหมด จึงยังไม่ใช่กำไรหรือกระแสเงินสด</p>
@@ -2529,6 +2529,7 @@ const financeUI = {
   tbody: document.getElementById("financeEntriesBody"),
   loadMessage: document.getElementById("financeLoadMessage")
 };
+let financeBalanceSource = null;
 let financeData = {categories: [], entries: [], payments: [], installments: []};
 const openingForm=document.getElementById('financeOpeningForm');
 const openingCash=document.getElementById('financeOpeningCash');
@@ -2640,6 +2641,43 @@ function openFinanceManage(entry,action){
   dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();
   form.onsubmit=async ev=>{ev.preventDefault();if(!confirm('ยืนยันการจัดการรายการนี้?'))return;save.disabled=true;close.disabled=true;try{const data=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]));const r=await fetch('/api/admin-dashboard?mode=finance',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},body:JSON.stringify({action,entry_id:entry.id,expected_updated_at:entry.updated_at,data})});const result=await r.json();if(!r.ok||!result.success)throw new Error(result.error||'บันทึกไม่สำเร็จ');dialog.close();await loadFinanceEntries();}catch(e){msg.textContent=e.message;}finally{save.disabled=false;close.disabled=false;}};
 }
+function calculateFinanceBalances(source, month, today) {
+  if (!source?.opening || !Array.isArray(source.members)) throw new Error("รอข้อมูลยอดยกมาและประวัติรับเงินครบถ้วน");
+  if (!/^\d{4}-\d{2}$/.test(month) || month < "2026-12" || month > today.slice(0,7)) throw new Error("แสดงเฉพาะเดือนใช้งานจริงถึงเดือนปัจจุบัน");
+  const cutoff=month===today.slice(0,7)?today:month+"-31";
+  const cents=v=>{if(v===null||v===undefined||v===""||!Number.isFinite(Number(v))||Number(v)<0||!Number.isSafeInteger(Math.round(Number(v)*100)))throw new Error("พบจำนวนเงินไม่ถูกต้อง");return Math.round(Number(v)*100);};
+  const balance={cash:cents(source.opening.cash),transfer:cents(source.opening.bank)};
+  const apply=(date,method,amount,sign)=>{
+    if(!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("พบรายการไม่มีวันที่ชำระ");
+    if(date<"2026-12-01"||date>cutoff)return;
+    if(method!=="cash"&&method!=="transfer")throw new Error("พบรายการไม่ระบุช่องทางชำระ");
+    balance[method]+=sign*cents(amount);
+    if(!Number.isSafeInteger(balance[method]))throw new Error("ยอดเงินเกินขีดจำกัด");
+  };
+  for(const p of source.members){
+    const d=new Date(p.date||"");
+    if(!Number.isFinite(d.getTime()))throw new Error("พบค่าสมาชิกไม่มีวันที่อนุมัติ");
+    const date=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
+    apply(date,p.method,p.amount,1);
+  }
+  const entries=new Map(source.entries.map(e=>[String(e.id),e]));
+  for(const p of source.payments){
+    const date=String(p.payment_date||"").slice(0,10);
+    if(date && (date<"2026-12-01"||date>cutoff))continue;
+    const e=entries.get(String(p.entry_id));
+    if(!e||!['income','expense'].includes(e.entry_type)||e.cancelled_at)throw new Error("พบประวัติชำระที่ต้องตรวจสอบ");
+    apply(date,p.payment_method,p.amount,e.entry_type==='income'?1:-1);
+  }
+  return {cash:balance.cash/100,bank:balance.transfer/100,cutoff};
+}
+function renderFinanceBalances(month){
+  let result=null,note;
+  try{result=calculateFinanceBalances(financeBalanceSource,month,financeLocalDate());note="ยอดสะสมถึง "+(month===financeLocalDate().slice(0,7)?result.cutoff:"สิ้นเดือน "+month)+" · ยังไม่รวมการโอนภายใน";}catch(e){note=e.message;}
+  for(const [id,key] of [["financeCashBalance","cash"],["financeBankBalance","bank"]]){
+    document.getElementById(id).textContent=result?financeMoney(result[key]):"—";
+    document.getElementById(id+"Note").textContent=note;
+  }
+}
 function renderFinanceEntries() {
   const month = financeUI.month.value;
   const entries = financeData.entries.filter(e => String(e.entry_date || "").slice(0,7) === month)
@@ -2708,8 +2746,7 @@ function renderFinanceEntries() {
   document.getElementById("financeSummaryNotice").textContent = memberKnown
     ? "รายรับรวมเป็นยอดผสม: ค่าสมาชิกที่รับชำระแล้ว + รายรับอื่นที่ตั้งรายการ ส่วนรายจ่ายเป็นยอดตั้งรายการ ยังไม่ใช่กำไรหรือเงินคงเหลือจริง"
     : "เดือนที่เลือกยังไม่มีข้อมูลรายรับสมาชิกย้อนหลัง จึงไม่แสดงยอดรายรับรวมที่อาจไม่ครบ ส่วนรายจ่ายเป็นยอดตั้งรายการ ไม่ใช่เงินที่จ่ายจริง";
-  // Do not fabricate cash/bank balances: the API has no opening balances or
-  // payment-channel cashflow ledger yet. These remain intentionally unknown.
+  renderFinanceBalances(month);
 
   financeUI.tbody.replaceChildren();
   if (!entries.length) {
@@ -2769,6 +2806,8 @@ function renderFinanceEntries() {
   }
 }
 async function loadFinanceEntries() {
+  financeBalanceSource=null;
+  renderFinanceBalances(financeUI.month.value);
   openingSave.disabled=true;
   financeUI.loadMessage.textContent = "กำลังโหลดรายการบัญชี...";
   try {
@@ -2776,6 +2815,7 @@ async function loadFinanceEntries() {
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.error || `HTTP ${response.status}`);
     financeData = {categories:Array.isArray(data.categories)?data.categories:[], entries:Array.isArray(data.entries)?data.entries:[], payments:Array.isArray(data.payments)?data.payments:[], installments:Array.isArray(data.installments)?data.installments:[]};
+    financeBalanceSource={opening:data.openingBalance,members:data.balanceMemberPayments,entries:financeData.entries,payments:financeData.payments};
     renderFinanceOpening(data.openingBalance);
     renderFinanceCategories(); renderFinanceEntries(); renderOwnerReports();
     financeUI.loadMessage.textContent = `โหลดสำเร็จ · รายการทั้งหมด ${financeData.entries.length} รายการ`;
