@@ -523,7 +523,8 @@ if (!["GET", "POST"].includes(request.method)) {
       const adminKey = request.headers.get("x-admin-key");
 
 const isOwner = Boolean(process.env.OWNER_KEY) && adminKey === process.env.OWNER_KEY;
-const isCoach = !isOwner && Boolean(await activeCoach(request));
+const authenticatedCoach = isOwner ? null : await activeCoach(request);
+const isCoach = Boolean(authenticatedCoach);
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
@@ -784,7 +785,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
       if (requestUrl.searchParams.get('mode') === 'my-coach-payroll') {
         if (!isCoach) return json({success:false,error:'Coach only'},403);
         if (request.method !== 'GET') return json({success:false,error:'Read only'},405);
-        const coach=await activeCoach(request), id=String(coach?.id||''), month=requestUrl.searchParams.get('month')||'';
+        const coach=authenticatedCoach, id=String(coach?.id||''), month=requestUrl.searchParams.get('month')||'';
         if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:'Coach only'},403);
         if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return json({success:false,error:'เดือนที่เลือกไม่ถูกต้อง'},400);
         const year=month.slice(0,4), annual=requestUrl.searchParams.get('annual')==='1';
@@ -857,7 +858,7 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
       }
       if (requestUrl.searchParams.get("mode") === "coach-attendance") {
         if (!isOwner && !isCoach) return json({success:false,error:"ไม่มีสิทธิ์"},401);
-        return await handleCoachAttendance(request,json,isOwner,isCoach ? await activeCoach(request) : null);
+        return await handleCoachAttendance(request,json,isOwner,authenticatedCoach);
       }
 
 if (!isCoach && !isOwner) {
