@@ -2539,6 +2539,7 @@ function financePaidAmount(entryId) {
     .reduce((sum,p) => sum + Math.max(0,Number(p.amount)||0),0);
 }
 function financeStatus(entry) {
+  if(entry.cancelled_at || entry.status !== "open") return "ยกเลิกแล้ว";
   const total=Number(entry.total_amount)||0, paid=financePaidAmount(entry.id);
   if (total > 0 && paid >= total - 0.005) return "ชำระแล้ว";
   if (paid > 0) return "ชำระบางส่วน";
@@ -2557,7 +2558,7 @@ async function financeRecordPayment(entryId, amount, date, method, reference='',
 let financePayEntry=null;
 function openFinancePay(entry) {
   const remaining=Math.max(0,Number(entry.total_amount)-financePaidAmount(entry.id));
-  if (remaining < 0.005) return;
+  if (entry.cancelled_at || entry.status !== "open" || remaining < 0.005) return;
   financePayEntry=entry;
   document.getElementById('financePayTitle').textContent=entry.entry_type==='income'?'บันทึกรับเงินจริง':'บันทึกจ่ายเงินจริง';
   document.getElementById('financePayInfo').textContent=`รายการ #${entry.id} · ${entry.description||'-'} · คงค้าง ${financeMoney(remaining)} บาท`;
@@ -2590,12 +2591,31 @@ document.getElementById('financePayForm').addEventListener('submit',async event=
   }catch(error){document.getElementById('financePayMessage').textContent='บันทึกไม่สำเร็จ: '+error.message;}
   finally{button.disabled=false;}
 });
+function openFinanceManage(entry,action){
+  const dialog=document.createElement('dialog');dialog.style.cssText='width:min(540px,90vw);border:1px solid #ccc;border-radius:14px;padding:24px;color:#111;background:white';
+  const form=document.createElement('form');dialog.append(form);
+  const heading=document.createElement('h3');heading.textContent=(action==='edit_entry'?'แก้ไขรายการ':'ยกเลิกรายการ')+' #'+entry.id;form.append(heading);
+  const fields={};
+  function field(key,label,value,type='text'){const l=document.createElement('label');l.style.cssText='display:block;margin:10px 0';l.textContent=label;const input=document.createElement(type==='select'?'select':type==='textarea'?'textarea':'input');if(!['select','textarea'].includes(type))input.type=type;input.style.cssText='display:block;width:100%;padding:8px;border:1px solid #bbb;border-radius:6px;box-sizing:border-box';l.append(input);form.append(l);fields[key]=input;if(type!=='select')input.value=value??'';return input;}
+  if(action==='edit_entry'){
+    const c=field('category_id','หมวดหมู่','','select');for(const x of financeData.categories.filter(x=>x.type===entry.entry_type&&(x.is_active!==false||String(x.id)===String(entry.category_id))))c.add(new Option(x.name,x.id));c.value=entry.category_id;c.required=true;
+    field('description','รายละเอียด',entry.description).required=true;field('counterparty_name','คู่ค้า',entry.counterparty_name);
+    const a=field('total_amount','จำนวนเงิน',entry.total_amount,'number');a.min=Math.max(.01,financePaidAmount(entry.id));a.step='.01';a.required=true;
+    field('entry_date','วันที่ตั้งรายการ',entry.entry_date,'date').required=true;field('due_date','กำหนดชำระ',entry.due_date,'date');field('notes','หมายเหตุ',entry.notes,'textarea');
+  } else {const p=document.createElement('p');p.textContent=entry.description+' · '+financeMoney(entry.total_amount)+' บาท — จะไม่รวมในยอดบัญชี แต่เก็บประวัติไว้';form.append(p);}
+  const reason=field('reason','เหตุผล (จำเป็น)','','textarea');reason.required=true;reason.maxLength=1000;
+  const msg=document.createElement('p');msg.setAttribute('role','alert');form.append(msg);
+  const close=document.createElement('button');close.type='button';close.textContent='ปิด';close.onclick=()=>dialog.close();form.append(close);
+  const save=document.createElement('button');save.type='submit';save.textContent='ยืนยัน';save.style.marginLeft='12px';form.append(save);
+  dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();
+  form.onsubmit=async ev=>{ev.preventDefault();if(!confirm('ยืนยันการจัดการรายการนี้?'))return;save.disabled=true;close.disabled=true;try{const data=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]));const r=await fetch('/api/admin-dashboard?mode=finance',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},body:JSON.stringify({action,entry_id:entry.id,expected_updated_at:entry.updated_at,data})});const result=await r.json();if(!r.ok||!result.success)throw new Error(result.error||'บันทึกไม่สำเร็จ');dialog.close();await loadFinanceEntries();}catch(e){msg.textContent=e.message;}finally{save.disabled=false;close.disabled=false;}};
+}
 function renderFinanceEntries() {
   const month = financeUI.month.value;
   const entries = financeData.entries.filter(e => String(e.entry_date || "").slice(0,7) === month)
     .sort((a,b) => String(b.entry_date).localeCompare(String(a.entry_date)) || Number(b.id)-Number(a.id));
-  const income = entries.filter(e => e.entry_type === "income").reduce((sum,e) => sum + Number(e.total_amount || 0),0);
-  const expense = entries.filter(e => e.entry_type === "expense").reduce((sum,e) => sum + Number(e.total_amount || 0),0);
+  const income = entries.filter(e => !e.cancelled_at && e.status === "open" && e.entry_type === "income").reduce((sum,e) => sum + Number(e.total_amount || 0),0);
+  const expense = entries.filter(e => !e.cancelled_at && e.status === "open" && e.entry_type === "expense").reduce((sum,e) => sum + Number(e.total_amount || 0),0);
   // The existing Owner API provides member revenue only for the current month.
   // Never present a partial historical month as the gym's total revenue.
   const currentMonth = financeLocalDate().slice(0,7);
@@ -2648,7 +2668,7 @@ function renderFinanceEntries() {
     const amount = Number(payment.amount);
     if (Number.isFinite(amount) && amount > 0) paidByEntry.set(key,(paidByEntry.get(key)||0)+amount);
   }
-  const remaining = type => financeData.entries.filter(e => e.entry_type === type).reduce((sum,e) =>
+  const remaining = type => financeData.entries.filter(e => !e.cancelled_at && e.status === "open" && e.entry_type === type).reduce((sum,e) =>
     sum + Math.max(0, Number(e.total_amount || 0) - (paidByEntry.get(String(e.id)) || 0)), 0);
   document.getElementById("financeReceivables").textContent = financeMoney(remaining("income"));
   document.getElementById("financePayables").textContent = financeMoney(remaining("expense"));
@@ -2671,9 +2691,10 @@ function renderFinanceEntries() {
     const row = financeUI.tbody.insertRow();
     const cells = [e.entry_date || "-", `${e.entry_type === "income" ? "รายรับ" : "รายจ่าย"} / ${categories.get(String(e.category_id)) || "-"}`, e.description || "-", e.counterparty_name || "-", financeMoney(e.total_amount), financeStatus(e)];
     for (const value of cells) row.insertCell().textContent = value;
+    const cancelled = !!e.cancelled_at || e.status !== "open";
     const paid = financePaidAmount(e.id);
     const amountCell = row.cells[4];
-    for (const label of [`ชำระแล้ว ${financeMoney(paid)}`, `คงค้าง ${financeMoney(Math.max(0, Number(e.total_amount)-paid))}`]) {
+    for (const label of [`ชำระแล้ว ${financeMoney(paid)}`, `คงค้าง ${financeMoney((cancelled ? 0 : Math.max(0, Number(e.total_amount)-paid)))}`]) {
       const line = document.createElement('span'); line.className = 'finance-ledger-amount'; line.textContent = label; amountCell.appendChild(line);
     }
     const payCell = row.insertCell();
@@ -2681,7 +2702,8 @@ function renderFinanceEntries() {
     const payButton = document.createElement('button');
     payButton.type = 'button'; payButton.className = 'finance-pay-button';
     payButton.textContent = remainingAmount < 0.005 ? 'ชำระครบแล้ว' : 'บันทึกชำระ';
-    payButton.disabled = remainingAmount < 0.005;
+    payButton.disabled = cancelled || remainingAmount < 0.005;
+    if(cancelled) payButton.textContent="ยกเลิกแล้ว";
     payButton.addEventListener('click', () => openFinancePay(e));
     payCell.appendChild(payButton);
     const history = document.createElement('details'); history.className = 'finance-ledger-detail';
@@ -2704,7 +2726,16 @@ function renderFinanceEntries() {
     printButton.textContent = "ออกเอกสาร";
     printButton.setAttribute("aria-label", `ออกเอกสารรายการ ${e.id}`);
     printButton.addEventListener("click", () => printHistoricalFinanceEntry(e));
-    actionCell.appendChild(printButton);
+    if(!cancelled) {
+      actionCell.appendChild(printButton);
+      for(const [label,action] of [['แก้ไข','edit_entry'],['ยกเลิกรายการ','cancel_entry']]) {
+        const b=document.createElement('button');b.type='button';b.className='finance-history-print';b.style.margin='4px';b.textContent=label;
+        if(action==='cancel_entry'){b.style.color='#a22';b.disabled=records.length>0;b.title=b.disabled?'มีประวัติชำระแล้ว ต้องแก้ไขการชำระก่อน':'';}
+        b.onclick=()=>openFinanceManage(e,action);actionCell.appendChild(b);
+      }
+    } else {actionCell.textContent=e.cancellation_reason||'ยกเลิกแล้ว';}
+    if(e.management_history?.length){const d=document.createElement('details'),h=document.createElement('summary');h.textContent='ประวัติแก้ไข / ยกเลิก';d.append(h);for(const a of e.management_history){const t=document.createElement('p');t.textContent=`${a.at} · ${a.action==='edit'?'แก้ไข':'ยกเลิก'} · ${a.reason} · ยอดเดิม ${financeMoney(a.before?.total_amount)}`;d.append(t);}actionCell.append(d);}
+
   }
 }
 async function loadFinanceEntries() {
@@ -2767,6 +2798,7 @@ financeUI.form.addEventListener("submit", async event => {
 // Reprint a stored entry. A payment-confirmed document is issued only when
 // the payment ledger fully reconciles to the entry amount.
 function printHistoricalFinanceEntry(entry) {
+  if(entry.cancelled_at || entry.status !== "open") return;
   const escapeText = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const payments = financeData.payments.filter(p => String(p.entry_id) === String(entry.id));
   const paid = payments.reduce((sum,p) => sum + Math.max(0,Number(p.amount)||0),0);
@@ -2882,7 +2914,7 @@ function reportAmount(v){return Number(v||0).toLocaleString('th-TH',{minimumFrac
 function reportCell(row,value){const cell=row.insertCell();cell.textContent=String(value??'-');return cell;}
 function renderOwnerReports(){
   const month=reportMonthInput.value;
-  const entries=financeData.entries.filter(e=>String(e.entry_date||'').slice(0,7)===month).sort((a,b)=>String(b.entry_date).localeCompare(String(a.entry_date)));
+  const entries=financeData.entries.filter(e=>!e.cancelled_at && e.status==='open' && String(e.entry_date||'').slice(0,7)===month).sort((a,b)=>String(b.entry_date).localeCompare(String(a.entry_date)));
   const paid=new Map();for(const p of financeData.payments){const key=String(p.entry_id);paid.set(key,(paid.get(key)||0)+Number(p.amount||0));}
   const total=type=>entries.filter(e=>e.entry_type===type).reduce((sum,e)=>sum+Number(e.total_amount||0),0);
   document.getElementById('reportOtherIncome').textContent=reportAmount(total('income'));
@@ -2911,7 +2943,7 @@ reportMonthInput.addEventListener('change',renderOwnerReports);
 document.getElementById('reportRefresh').addEventListener('click',async()=>{await loadOwnerDashboard();await loadFinanceEntries();renderOwnerReports();await loadYearlyReport();});
 for(const tab of document.querySelectorAll('[data-report-tab]'))tab.addEventListener('click',()=>{const selected=tab.dataset.reportTab;for(const b of document.querySelectorAll('[data-report-tab]'))b.setAttribute('aria-selected',String(b===tab));for(const [key,id] of Object.entries({finance:'reportFinance',members:'reportMembers',classes:'reportClasses',export:'reportExport'}))document.getElementById(id).hidden=key!==selected;});
 function exportReportCsv(filename,rows){const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const csv='\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-document.getElementById('reportExportFinance').addEventListener('click',()=>{const month=reportMonthInput.value;const rows=[['เลขรายการ','วันที่ตั้งรายการ','ประเภท','รายละเอียด','คู่ค้า','ยอดตั้งรายการ','ยอดชำระสะสม','คงค้าง','สถานะ']];for(const e of financeData.entries.filter(e=>String(e.entry_date||'').slice(0,7)===month)){const paid=financeData.payments.filter(p=>String(p.entry_id)===String(e.id)).reduce((s,p)=>s+Number(p.amount||0),0);rows.push([e.id,e.entry_date,e.entry_type,e.description,e.counterparty_name,Number(e.total_amount||0),paid,Math.max(0,Number(e.total_amount||0)-paid),e.status]);}exportReportCsv('gambit-finance-'+month+'.csv',rows);document.getElementById('reportExportMessage').textContent='ส่งออกบัญชีทั่วไปเรียบร้อย (เฉพาะรายการที่ตั้งในเดือนที่เลือก)';});
+document.getElementById('reportExportFinance').addEventListener('click',()=>{const month=reportMonthInput.value;const rows=[['เลขรายการ','วันที่ตั้งรายการ','ประเภท','รายละเอียด','คู่ค้า','ยอดตั้งรายการ','ยอดชำระสะสม','คงค้าง','สถานะ']];for(const e of financeData.entries.filter(e=>!e.cancelled_at && e.status==='open' && String(e.entry_date||'').slice(0,7)===month)){const paid=financeData.payments.filter(p=>String(p.entry_id)===String(e.id)).reduce((s,p)=>s+Number(p.amount||0),0);rows.push([e.id,e.entry_date,e.entry_type,e.description,e.counterparty_name,Number(e.total_amount||0),paid,Math.max(0,Number(e.total_amount||0)-paid),e.status]);}exportReportCsv('gambit-finance-'+month+'.csv',rows);document.getElementById('reportExportMessage').textContent='ส่งออกบัญชีทั่วไปเรียบร้อย (เฉพาะรายการที่ตั้งในเดือนที่เลือก)';});
 document.getElementById('reportExportMembers').addEventListener('click',()=>{if(!reportOwnerSnapshot){document.getElementById('reportExportMessage').textContent='ยังโหลดข้อมูลสมาชิกไม่สำเร็จ';return;}const rows=[['รหัสสมาชิก','ชื่อ','แพ็กเกจ','วันหมดอายุ']];for(const m of (reportOwnerSnapshot.members||[]).filter(m=>!m.is_guest))rows.push([m.id,m.full_name||m.name||[m.first_name,m.last_name].filter(Boolean).join(' '),m.membership_plan||m.plan_name||'',m.membership_expiry_date||'']);exportReportCsv('gambit-members-current.csv',rows);document.getElementById('reportExportMessage').textContent='ส่งออกรายชื่อสมาชิกสถานะปัจจุบันเรียบร้อย';});
 
 async function startOwnerDashboard() {
