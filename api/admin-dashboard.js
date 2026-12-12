@@ -796,6 +796,14 @@ if (url.searchParams.get("mode") !== "finance") {
 
 const body = await request.json();
 
+if (body?.action === "edit_opening_balance") {
+  const valid = v => typeof v === "string" && /^\d{1,12}(\.\d{1,2})?$/.test(v);
+  if (![body.cash,body.bank,body.old_cash,body.old_bank].every(valid) || !Number.isSafeInteger(body.revision) || body.revision < 0 || typeof body.reason !== "string" || !body.reason.trim() || body.reason.length > 1000) return json({success:false,error:"ข้อมูลยอดเงินหรือเหตุผลไม่ถูกต้อง"},400);
+  const r=await supabase.request("rpc/finance_edit_opening_balance",{method:"POST",body:JSON.stringify({p_cash:body.cash,p_bank:body.bank,p_old_cash:body.old_cash,p_old_bank:body.old_bank,p_revision:body.revision,p_reason:body.reason.trim()})});
+  if(!r.ok){const e=await r.json().catch(()=>({}));return json({success:false,error:e.code==='P0001'?e.message:'แก้ไขยอดยกมาไม่สำเร็จ'},400);}
+  return json({success:true});
+}
+
 if (body?.action === "set_opening_balance") {
   const valid = v => typeof v === "string" && /^\d{1,12}(\.\d{1,2})?$/.test(v);
   if (!valid(body.cash) || !valid(body.bank)) return json({success:false,error:"กรุณาระบุยอดเงินไม่ติดลบและทศนิยมไม่เกิน 2 ตำแหน่ง"},400);
