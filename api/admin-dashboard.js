@@ -761,6 +761,30 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if (!member) return json({success:false,error:"Member not found"},404);
         return json({success:true,transaction:t,member,packages:await pr.json()});
       }
+      if (requestUrl.searchParams.get('mode') === 'coach-payroll') {
+        if (!isOwner) return json({success:false,error:'Owner only'},403);
+        const id=requestUrl.searchParams.get('coach_id')||'', month=requestUrl.searchParams.get('month')||'';
+        if(!/^[1-9]\d{0,17}$/.test(id)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return json({success:false,error:'ข้อมูลโค้ชหรือเดือนไม่ถูกต้อง'},400);
+        const [coach]=await coachRows(`id=eq.${id}&select=id,display_name&limit=1`);
+        if(!coach)return json({success:false,error:'ไม่พบโค้ช'},404);
+        const [er,cr]=await Promise.all([supabase.request(`finance_entries?coach_payroll_coach_id=eq.${id}&coach_payroll_month=eq.${month}-01&status=eq.open&cancelled_at=is.null&select=*&limit=1`),supabase.request('finance_categories?type=eq.expense&is_active=eq.true&select=id,name&order=id.asc')]);
+        if(!er.ok||!cr.ok)return json({success:false,error:'โหลดข้อมูลตั้งยอดไม่ได้ กรุณาตรวจสอบ SQL C2.3'},502);
+        const [entry]=await er.json(),categories=await cr.json();
+        if(request.method==='GET'){
+          let paid=0;
+          if(entry){const r=await supabase.request(`finance_payments?entry_id=eq.${entry.id}&select=amount`);if(!r.ok)return json({success:false,error:'โหลดสถานะชำระไม่ได้'},502);paid=(await r.json()).reduce((a,b)=>a+Math.round(Number(b.amount)*100),0)/100;}
+          return json({success:true,entry:entry||null,paid,categories});
+        }
+        if(request.method!=='POST')return json({success:false,error:'Method not allowed'},405);
+        if(entry)return json({success:false,error:'ตั้งยอดเดือนนี้แล้ว กรุณาจัดการที่หน้าการเงิน'},409);
+        const b=await request.json().catch(()=>null), valid=v=>typeof v==='string'&&/^\d{1,9}(\.\d{1,2})?$/.test(v);
+        if(!b||!valid(b.salary)||!valid(b.extra)||typeof b.note!=='string'||b.note.length>500||!categories.some(c=>String(c.id)===String(b.category_id)))return json({success:false,error:'กรุณาตรวจสอบยอดเงินและหมวดรายจ่าย'},400);
+        const total=(Math.round(Number(b.salary)*100)+Math.round(Number(b.extra)*100))/100;
+        if(total<=0)return json({success:false,error:'ยอดรวมต้องมากกว่า 0'},400);
+        const r=await supabase.request('finance_entries',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({entry_type:'expense',category_id:b.category_id,description:`ค่าตอบแทน Coach — ${coach.display_name} (${month})`,counterparty_name:coach.display_name,total_amount:total,entry_date:month+'-01',due_date:null,notes:`เงินเดือน ${b.salary} บาท | คลาสเสริม ${b.extra} บาท\n${b.note}`,status:'open',coach_payroll_coach_id:id,coach_payroll_month:month+'-01'})});
+        if(!r.ok)return json({success:false,error:r.status===409?'มีรายการตั้งยอดแล้ว':'ตั้งยอดไม่สำเร็จ'},r.status===409?409:502);
+        return json({success:true,entry:(await r.json())[0]},201);
+      }
       if (requestUrl.searchParams.get('mode') === 'coach-compensation') {
         if (!isOwner) return json({success:false,error:'Owner only'},403);
         const id=requestUrl.searchParams.get('coach_id')||'';
