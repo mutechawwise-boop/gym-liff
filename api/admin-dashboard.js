@@ -761,6 +761,32 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if (!member) return json({success:false,error:"Member not found"},404);
         return json({success:true,transaction:t,member,packages:await pr.json()});
       }
+      if (requestUrl.searchParams.get('mode') === 'coach-compensation') {
+        if (!isOwner) return json({success:false,error:'Owner only'},403);
+        const id=requestUrl.searchParams.get('coach_id')||'';
+        if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:'กรุณาเลือกโค้ช'},400);
+        const coaches=await coachRows(`id=eq.${id}&select=id&limit=1`);
+        if (!coaches.length) return json({success:false,error:'ไม่พบโค้ช'},404);
+        const cr=await supabase.request('classes?select=id,name&order=id.asc');
+        if(!cr.ok) return json({success:false,error:'โหลดประเภทคลาสไม่สำเร็จ'},502);
+        const classes=await cr.json();
+        if(request.method==='GET') {
+          const r=await supabase.request(`gym_coach_compensation?coach_id=eq.${id}&select=*&order=effective_date.desc`);
+          if(!r.ok) return json({success:false,error:'โหลดค่าตอบแทนไม่สำเร็จ กรุณาตรวจสอบ SQL C1'},502);
+          return json({success:true,classes,history:await r.json()});
+        }
+        if(request.method!=='POST') return json({success:false,error:'Method not allowed'},405);
+        const b=await request.json().catch(()=>null);
+        const money=v=>typeof v==='string'&&/^\d{1,10}(\.\d{1,2})?$/.test(v);
+        const d=b?.effective_date;
+        if(!b||!['salary','class','both'].includes(b.pay_type)||!money(b.salary)||typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d))||new Date(d).toISOString().slice(0,10)!==d||!b.rates||typeof b.rates!=='object'||Array.isArray(b.rates)) return json({success:false,error:'ข้อมูลไม่ถูกต้อง'},400);
+        const ids=new Set(classes.map(c=>String(c.id)));
+        if(Object.entries(b.rates).some(([k,v])=>!ids.has(k)||!money(v))) return json({success:false,error:'อัตราคลาสไม่ถูกต้อง'},400);
+        if(b.pay_type==='class'&&Number(b.salary)!==0||b.pay_type==='salary'&&Object.keys(b.rates).length) return json({success:false,error:'รูปแบบค่าตอบแทนไม่ตรงกับอัตรา'},400);
+        const r=await supabase.request('gym_coach_compensation',{method:'POST',body:JSON.stringify({coach_id:id,effective_date:d,pay_type:b.pay_type,salary:b.salary,rates:b.rates})});
+        if(!r.ok) return json({success:false,error:r.status===409?'มีอัตราสำหรับวันที่นี้แล้ว กรุณาเลือกวันที่เริ่มใหม่':'บันทึกไม่สำเร็จ'},r.status===409?409:502);
+        return json({success:true});
+      }
       if (request.method === "POST" && requestUrl.searchParams.get("mode") === "coach-access") {
         return await handleCoachAccess(request, json, isOwner);
       }
