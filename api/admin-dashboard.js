@@ -403,6 +403,24 @@ requestedData.scheduled_start_time =
   }
 
 
+  if (request.method === "GET" && view === "teaching-log") {
+    if (!isOwner) return json({success:false,error:"Owner only"},403);
+    const id=Number(url.searchParams.get("session_id"));
+    if(!Number.isSafeInteger(id)||id<1)return json({success:false,error:"Invalid session"},400);
+    const r=await supabase.request(`gym_coach_class_checkins?class_session_id=eq.${id}&select=coach_id,teaching_content,checked_in_at&order=checked_in_at.asc`);
+    if(!r.ok)return json({success:false,error:"โหลดเนื้อหาการสอนไม่สำเร็จ"},500);
+    const names=new Map((await coachRows("select=id,display_name")).map(c=>[String(c.id),c.display_name]));
+    return json({success:true,records:(await r.json()).map(x=>({...x,coach_name:names.get(String(x.coach_id))||"Coach #"+x.coach_id}))});
+  }
+  if(request.method === "POST" && view === "teaching-log") {
+    if(!coach||isOwner)return json({success:false,error:"Coach only"},403);
+    const b=await request.json(),id=Number(b.checkin_id),content=typeof b.teaching_content==="string"?b.teaching_content.trim():"";
+    if(!Number.isSafeInteger(id)||id<1||!content||content.length>2000)return json({success:false,error:"กรุณาระบุเนื้อหา 1–2000 ตัวอักษร"},400);
+    const r=await supabase.request(`gym_coach_class_checkins?id=eq.${id}&coach_id=eq.${coach.id}&select=id`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({teaching_content:content})});
+    if(!r.ok)return json({success:false,error:"บันทึกไม่สำเร็จ"},500);
+    if(!(await r.json()).length)return json({success:false,error:"ไม่พบรายการของคุณ"},404);
+    return json({success:true});
+  }
   if (request.method === "GET" && view === "monthly") {
     if (!isOwner) return json({ success: false, error: "Owner only" }, 403);
     const month = url.searchParams.get("month");
@@ -437,6 +455,8 @@ requestedData.scheduled_start_time =
   if (body?.action !== "checkin") return json({ success: false, error: "รองรับเฉพาะการเช็กอินรายคลาส" }, 400);
   if (body.kind !== "regular" && body.kind !== "private") return json({ success: false, error: "Invalid class kind" }, 400);
 
+  const teachingContent = typeof body.teaching_content === "string" ? body.teaching_content.trim() : "";
+  if (!teachingContent || teachingContent.length > 2000) return json({success:false,error:"กรุณากรอกเนื้อหาการสอน 1–2000 ตัวอักษร"},400);
   const kind = body.kind;
   let name, startTime = null, sessionId = null, branchId = null;
   if (kind === "regular") {
@@ -472,7 +492,7 @@ requestedData.scheduled_start_time =
   if (!branchResponse.ok) return json({ success: false, error: "ตรวจสอบสาขาไม่สำเร็จ" }, 500);
   if (!(await branchResponse.json()).length) return json({ success: false, error: "สาขานี้ไม่ได้เปิดใช้งาน" }, 403);
 
-  const data = { coach_id: coach.id, branch_id: branchId, work_date: date, kind, class_session_id: sessionId, class_name: name, scheduled_start_time: startTime, checked_in_at: new Date().toISOString() };
+  const data = { teaching_content: teachingContent, coach_id: coach.id, branch_id: branchId, work_date: date, kind, class_session_id: sessionId, class_name: name, scheduled_start_time: startTime, checked_in_at: new Date().toISOString() };
   const r = await supabase.request("gym_coach_class_checkins?select=id,checked_in_at,branch_id", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(data) });
   if (!r.ok) {
     const detail = await r.text();
