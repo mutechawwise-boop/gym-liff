@@ -897,7 +897,7 @@
     <section id="financeOverview" class="owner-card finance-compact-page">
       <div class="finance-compact-heading">
         <h2>💰 การเงิน</h2>
-        <div class="finance-period-controls"><label for="financeMonthSelect">เดือน <select id="financeMonthSelect"></select></label><label for="financeYearSelect">ปี (พ.ศ.) <select id="financeYearSelect"></select></label><input type="hidden" id="financeMonthFilter"></div>
+        <div class="finance-period-controls"><label for="financeMonthSelect">เดือน <select id="financeMonthSelect"></select></label><label for="financeYearSelect">ปี (พ.ศ.) <select id="financeYearSelect"></select></label><input type="hidden" id="financeMonthFilter"><button type="button" id="financeBackup" class="finance-history-print">ดาวน์โหลด Excel Backup</button><span id="financeBackupStatus" role="status"></span></div>
       </div>
       <div class="finance-main-grid" aria-label="ภาพรวมการเงิน">
         <article class="finance-main-stat">
@@ -2886,6 +2886,41 @@ function changeFinancePeriod(){
   setFinancePeriod(financeYearSelect.value+'-'+financeMonthSelect.value);
   renderFinanceEntries();
 }
+
+async function exportFinanceBackup(){
+ const button=document.getElementById('financeBackup'),status=document.getElementById('financeBackupStatus'),month=financeUI.month.value,today=financeLocalDate();
+ button.disabled=true;status.textContent='กำลังจัดเตรียมไฟล์...';
+ try{
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month>today.slice(0,7))throw Error('เลือกเดือนปัจจุบันหรือย้อนหลัง');
+ const response=await fetch('/api/admin-dashboard?mode=finance',{headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'}),d=await response.json();
+ if(!response.ok||!d.success||!Array.isArray(d.balanceMemberPayments)||!Array.isArray(d.entries)||!Array.isArray(d.payments)||!Array.isArray(d.categories))throw Error('ข้อมูลบัญชีไม่ครบ ไม่สามารถส่งออกได้');
+ const date=v=>{const t=new Date(v||'');return Number.isFinite(t.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(t):'';};
+ const cutoff=month===today.slice(0,7)?today:month+'-31', inMonth=v=>String(v||'').slice(0,7)===month&&v<=cutoff;
+ const num=v=>{if(v==null||v===''||!Number.isFinite(Number(v)))throw Error('พบจำนวนเงินไม่ถูกต้อง');return Number(v);};
+ const sum=(a,f)=>Math.round(a.reduce((n,x)=>n+num(f(x)),0)*100)/100;
+ const entries=d.entries, payments=d.payments, byId=new Map(entries.map(e=>[String(e.id),e])),cat=new Map(d.categories.map(c=>[String(c.id),c.name]));
+ const members=d.balanceMemberPayments.filter(p=>inMonth(date(p.date))), ledger=entries.filter(e=>inMonth(e.entry_date)), paid=payments.filter(p=>inMonth(p.payment_date));
+ const active=e=>e&&!e.cancelled_at&&e.status==='open';
+ const validPaid=paid.filter(p=>active(byId.get(String(p.entry_id))));
+ const paidTotal=type=>sum(validPaid.filter(p=>byId.get(String(p.entry_id)).entry_type===type),p=>p.amount);
+ let balance=null,note='';try{balance=calculateFinanceBalances({opening:d.openingBalance,members:d.balanceMemberPayments,entries,payments},month,today);}catch(e){note=e.message;}
+ const missingDates=d.balanceMemberPayments.filter(p=>!date(p.date)).length;
+ const warning=[month<'2026-12'?'เดือนทดลอง ข้อมูลสมาชิกอาจไม่ครบ':'',missingDates?'พบสมาชิกไม่มีวันที่อนุมัติ '+missingDates+' รายการ':'',note,'ยังไม่รวมการโอนภายใน','ข้อมูลย้อนหลังอ้างอิงสถานะรายการปัจจุบัน ไม่ใช่ snapshot ณ สิ้นเดือน'].filter(Boolean).join(' | ');
+ if(!window.XLSX)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';script.onload=resolve;script.onerror=()=>reject(Error('โหลดเครื่องมือ Excel ไม่สำเร็จ'));document.head.append(script);});
+ const X=window.XLSX;if(!X)throw Error('โหลดเครื่องมือ Excel ไม่สำเร็จ');const wb=X.utils.book_new();
+ const sheet=(name,rows)=>{const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:i===0?30:24}));X.utils.book_append_sheet(wb,ws,name);};
+ const known=month>='2026-12'&&!missingDates;
+ sheet('01 สรุปการเงิน',[['รายการ','จำนวน / ข้อมูล'],['เดือน',month],['ส่งออกเมื่อ',new Date().toISOString()],['หมายเหตุ',warning],['รายรับสมาชิกที่พบ',sum(members,p=>p.amount)],['รายรับสมาชิกครบถ้วน',known?'ตามข้อมูลที่บันทึก':'ไม่ยืนยัน'],['รายรับอื่นตั้งรายการ',sum(ledger.filter(e=>active(e)&&e.entry_type==='income'),e=>e.total_amount)],['รายจ่ายตั้งรายการ',sum(ledger.filter(e=>active(e)&&e.entry_type==='expense'),e=>e.total_amount)],['รายรับอื่นรับจริง',paidTotal('income')],['รายจ่ายจ่ายจริง',paidTotal('expense')],...['cash','transfer'].flatMap(k=>{const b=balance?.breakdown[k],label=k==='cash'?'เงินสด':'เงินโอน';return [[label+'ยกมา',b?b.opening/100:'ไม่ทราบ'],[label+'รับ',b?b.income/100:'ไม่ทราบ'],[label+'จ่าย',b?b.expense/100:'ไม่ทราบ']];}),['เงินสดคงเหลือ',balance?.cash??'ไม่ทราบ'],['เงินบัญชีคงเหลือ',balance?.bank??'ไม่ทราบ'],['เงินคงเหลือรวม',balance?.total??'ไม่ทราบ']]);
+ sheet('02 รายรับสมาชิก',[['รหัสธุรกรรม','รหัสสมาชิก','ชื่อ','แพ็กเกจ','วันที่อนุมัติ','ช่องทาง','จำนวน'],...members.map(p=>[p.id,p.memberId,p.name,p.plan,date(p.date),p.method,num(p.amount)])]);
+ for(const [type,name] of [['income','03 รายรับอื่น'],['expense','04 รายจ่าย']])sheet(name,[['รหัส','วันที่ตั้งรายการ','หมวด','รายละเอียด','คู่ค้า','จำนวน','สถานะ','กำหนดชำระ'],...ledger.filter(e=>e.entry_type===type).map(e=>[e.id,e.entry_date,cat.get(String(e.category_id)),e.description,e.counterparty_name,num(e.total_amount),active(e)?'ใช้งาน':'ยกเลิก',e.due_date])]);
+ sheet('05 ประวัติชำระเงิน',[['รหัสชำระ','รหัสรายการ','วันที่ชำระ','ประเภท','รายละเอียด','ช่องทาง','จำนวน','อ้างอิง','สถานะรายการ'],...paid.map(p=>{const e=byId.get(String(p.entry_id));return [p.id,p.entry_id,p.payment_date,e?.entry_type,e?.description,p.payment_method,num(p.amount),p.reference_number,active(e)?'ใช้งาน':'ตรวจสอบ'];})]);
+ sheet('06 ยอดค้างชำระ',[['รหัส','ประเภท','รายละเอียด','วันที่ตั้งรายการ','ยอดตั้งปัจจุบัน','ชำระถึงวันตัดยอด','คงค้างประมาณการ'],...entries.filter(e=>active(e)&&e.entry_date<=cutoff).map(e=>{const a=sum(payments.filter(p=>String(p.entry_id)===String(e.id)&&p.payment_date<=cutoff),p=>p.amount);return [e.id,e.entry_type,e.description,e.entry_date,num(e.total_amount),a,Math.max(0,num(e.total_amount)-a)];}).filter(r=>r[6]>0)]);
+ sheet('07 ประวัติแก้ไขยกเลิก',[['รหัส','เวลา','การดำเนินการ','เหตุผล','ข้อมูลก่อนแก้ไข'],...entries.flatMap(e=>(e.management_history||[]).filter(a=>inMonth(date(a.at))).map(a=>[e.id,a.at,a.action,a.reason,JSON.stringify(a.before||{})])),...(d.openingBalance?.edit_history||[]).filter(a=>inMonth(date(a.at))).map(a=>['ยอดยกมา',a.at,'แก้ไข',a.reason,JSON.stringify(a)])]);
+ X.writeFile(wb,'GAMBIT_Finance_'+month+'.xlsx');status.textContent='สร้างไฟล์แล้ว'+(warning?' · โปรดอ่านหมายเหตุในไฟล์':'');
+ }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
+}
+document.getElementById('financeBackup').addEventListener('click',exportFinanceBackup);
+
 financeMonthSelect.addEventListener('change',changeFinancePeriod);
 financeYearSelect.addEventListener('change',changeFinancePeriod);
 document.getElementById("financeRefreshButton").addEventListener("click", loadFinanceEntries);
