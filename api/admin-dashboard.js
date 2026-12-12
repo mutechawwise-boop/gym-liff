@@ -796,6 +796,14 @@ if (url.searchParams.get("mode") !== "finance") {
 
 const body = await request.json();
 
+if (body?.action === "set_opening_balance") {
+  const valid = v => typeof v === "string" && /^\d{1,12}(\.\d{1,2})?$/.test(v);
+  if (!valid(body.cash) || !valid(body.bank)) return json({success:false,error:"กรุณาระบุยอดเงินไม่ติดลบและทศนิยมไม่เกิน 2 ตำแหน่ง"},400);
+  const r = await supabase.request("finance_opening_balance", {method:"POST",body:JSON.stringify({id:1,cash:body.cash,bank:body.bank})});
+  if (!r.ok) return json({success:false,error:r.status===409?"กำหนดยอดยกมาแล้ว กรุณาโหลดข้อมูลใหม่":"บันทึกยอดยกมาไม่สำเร็จ"},r.status===409?409:500);
+  return json({success:true});
+}
+
 if (["edit_entry", "cancel_entry"].includes(body?.action)) {
   const id = Number(body.entry_id);
   if (!Number.isSafeInteger(id) || id <= 0 || typeof body.expected_updated_at !== "string" || !body.data || typeof body.data !== "object") return json({success:false,error:"ข้อมูลไม่ถูกต้อง"},400);
@@ -1010,7 +1018,8 @@ if (url.searchParams.get("mode") === "finance") {
     "finance_categories",
     "finance_entries",
     "finance_installments",
-    "finance_payments"
+    "finance_payments",
+    "finance_opening_balance"
   ];
 
   const results = await Promise.all(
@@ -1032,7 +1041,8 @@ if (url.searchParams.get("mode") === "finance") {
     categories: results[0],
     entries: results[1],
     installments: results[2],
-    payments: results[3]
+    payments: results[3],
+    openingBalance: results[4][0] || null
   });
 }
 if (url.searchParams.get("mode") === "auth") {
