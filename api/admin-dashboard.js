@@ -761,6 +761,23 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if (!member) return json({success:false,error:"Member not found"},404);
         return json({success:true,transaction:t,member,packages:await pr.json()});
       }
+      if (requestUrl.searchParams.get('mode') === 'my-coach-payroll') {
+        if (!isCoach) return json({success:false,error:'Coach only'},403);
+        if (request.method !== 'GET') return json({success:false,error:'Read only'},405);
+        const coach=await activeCoach(request), id=String(coach?.id||''), month=requestUrl.searchParams.get('month')||'';
+        if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:'Coach only'},403);
+        if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return json({success:false,error:'เดือนที่เลือกไม่ถูกต้อง'},400);
+        const er=await supabase.request(`finance_entries?coach_payroll_coach_id=eq.${id}&coach_payroll_month=eq.${month}-01&status=eq.open&cancelled_at=is.null&select=id,total_amount,notes&limit=1`);
+        if(!er.ok)return json({success:false,error:'โหลดค่าตอบแทนไม่สำเร็จ'},502);
+        const [entry]=await er.json();
+        if(!entry)return json({success:true,payroll:null});
+        const pr=await supabase.request(`finance_payments?entry_id=eq.${entry.id}&select=amount`);
+        if(!pr.ok)return json({success:false,error:'โหลดสถานะชำระไม่สำเร็จ'},502);
+        const total=Math.round(Number(entry.total_amount)*100),paid=(await pr.json()).reduce((a,b)=>a+Math.round(Number(b.amount)*100),0);
+        const parts=/^เงินเดือน (\d+(?:\.\d{1,2})?) บาท \| คลาสเสริม (\d+(?:\.\d{1,2})?) บาท(?:\n|$)/.exec(entry.notes||'');
+        const valid=parts && Math.round(Number(parts[1])*100)+Math.round(Number(parts[2])*100)===total;
+        return json({success:true,payroll:{total:total/100,paid:paid/100,balance:Math.max(0,total-paid)/100,salary:valid?Number(parts[1]):null,extra:valid?Number(parts[2]):null,status:paid>=total?'paid':paid>0?'partial':'pending'}});
+      }
       if (requestUrl.searchParams.get('mode') === 'coach-payroll') {
         if (!isOwner) return json({success:false,error:'Owner only'},403);
         const id=requestUrl.searchParams.get('coach_id')||'', month=requestUrl.searchParams.get('month')||'';
