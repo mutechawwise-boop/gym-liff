@@ -3410,6 +3410,32 @@ startOwnerDashboard();
      r+=2;band(r++,1,8,'03 | สถานะค่าจ้างจริงจากการเงิน (รวมทุกสาขา)');row(r++,['Coach','ยอดตั้งจ่าย','จ่ายแล้ว','ค้างชำระ','สถานะ'],true);for(const x of actual){row(r,[x.name,x.entry?x.total:null,x.entry?x.paid:null,x.entry?Math.max(0,x.total-x.paid):null,x.status]);for(const col of [2,3,4])ws.getCell(r,col).numFmt=fmt;r++;}r+=2;band(r++,1,8,'04 | รายละเอียดการสอน');row(r++,['Coach','สาขา','วันที่สอน','ประเภท','ชื่อคลาส','เวลาเริ่ม','เวลาเช็กอิน'],true);
      for(const detail of exportRows(data)){row(r,detail);ws.getRow(r).height=42;r++;}
      ws.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
+     // C2.6: retain the original dashboard and append individual sheets.
+     const fr=await fetch('/api/admin-dashboard?mode=finance',{headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'}),fd=await fr.json();
+     if(!fr.ok||!fd.success||!Array.isArray(fd.entries)||!Array.isArray(fd.payments))throw Error(fd.error||'โหลดประวัติค่าตอบแทนไม่ได้');
+     const used=new Set(wb.worksheets.map(s=>s.name.toLowerCase()));
+     for(const x of items){
+       let base=String(x.name||'Coach').replace(/[\\/?:*\[\]]/g,'_').replace(/^'+|'+$/g,'').trim().slice(0,31)||'Coach';if(base.toLowerCase()==='history')base='Coach History';let sn=base,n=2;while(used.has(sn.toLowerCase())){const suffix=' ('+n+++')';sn=base.slice(0,31-suffix.length)+suffix;}used.add(sn.toLowerCase());
+       const sh=wb.addWorksheet(sn,{views:[{showGridLines:false,state:'frozen',ySplit:2}]});sh.columns=[25,20,20,20,20,24,24,38].map(width=>({width}));
+       const b=(r,v,bg=navy,fg=white,size=12)=>{sh.mergeCells(r,1,r,8);const c=sh.getCell(r,1);c.value=v;paint(c,bg,fg,true,size);sh.getRow(r).height=size>=20?40:28;};
+       const rr=(r,vs,head=false,nums=[])=>{sh.getRow(r).height=head?32:32;vs.forEach((v,i)=>{const c=sh.getCell(r,i+1);c.value=v;paint(c,head?navy:r%2?pale:white,head?white:navy,head);if(nums.includes(i+1))c.numFmt=fmt;});};
+       const entries=fd.entries.filter(e=>String(e.coach_payroll_coach_id)===x.id&&String(e.coach_payroll_month||'').startsWith(yy+'-'));
+       const active=e=>e.status==='open'&&!e.cancelled_at, payments=e=>fd.payments.filter(p=>String(p.entry_id)===String(e.id)), paid=e=>payments(e).reduce((a,p)=>a+Number(p.amount||0),0);
+       const split=e=>{const m=String(e.notes||'').match(/^เงินเดือน (\d+(?:\.\d+)?) บาท \| คลาสเสริม (\d+(?:\.\d+)?) บาท(?:\n|$)/);return m&&Math.abs(Number(m[1])+Number(m[2])-Number(e.total_amount))<0.005?[Number(m[1]),Number(m[2])]:[null,null];};
+       const st=e=>!active(e)?'ยกเลิก / ไม่ใช้งาน':paid(e)>=Number(e.total_amount)-0.005?'จ่ายแล้ว':paid(e)>0?'จ่ายบางส่วน':'รอชำระ';
+       const live=entries.filter(active), sums=es=>[es.reduce((a,e)=>a+Number(e.total_amount||0),0),es.reduce((a,e)=>a+paid(e),0),es.reduce((a,e)=>a+Math.max(0,Number(e.total_amount)-paid(e)),0)];
+       b(1,'GAMBIT JIUJITSU | '+x.name,navy,white,20);b(2,period+' • การสอน: '+data.branchName+' • ค่าจ้าง: ทุกสาขา',pale,muted);
+       rr(4,['คลาสทั้งหมด',x.total,'คลาสปกติ',x.regular,'คลาสพิเศษ',x.private],true);
+       b(6,'01 | ค่าตอบแทนประจำเดือน (บาท)');rr(7,['เงินเดือน','คลาสเสริม','ยอดตั้งจ่าย','จ่ายแล้ว','ค้างชำระ','สถานะ'],true);
+       const current=live.filter(e=>String(e.coach_payroll_month).slice(0,7)===data.selectedMonth);let k=8;
+       for(const e of current)rr(k++,[...split(e),Number(e.total_amount),paid(e),Math.max(0,Number(e.total_amount)-paid(e)),st(e)],false,[1,2,3,4,5]);if(!current.length)rr(k++,[null,null,null,null,null,'ยังไม่ตั้งยอด']);
+       b(++k,'02 | ประวัติค่าตอบแทน ปี '+(yy+543));rr(++k,['เดือน','เงินเดือน','คลาสเสริม','ยอดตั้งจ่าย','จ่ายแล้ว','ค้างชำระ','สถานะ','วันที่จ่าย / ยอดจ่าย'],true);
+       for(let m=1;m<=12;m++){const p=yy+'-'+String(m).padStart(2,'0'),es=entries.filter(e=>String(e.coach_payroll_month).slice(0,7)===p);for(const e of es.length?es:[null]){const label=new Intl.DateTimeFormat('th-TH',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(yy,m-1,1)));if(!e){rr(++k,[label,null,null,null,null,null,'ยังไม่ตั้งยอด']);continue;}const ps=payments(e);rr(++k,[label,...split(e),Number(e.total_amount),paid(e),active(e)?Math.max(0,Number(e.total_amount)-paid(e)):null,st(e),ps.map(p=>String(p.payment_date||'—')+' / '+moneyCoach(p.amount)).join('\n')],false,[2,3,4,5,6]);sh.getRow(k).height=Math.max(32,ps.length*18);}}
+       rr(++k,['รวมทั้งปี (ไม่รวมยกเลิก)',null,null,...sums(live)],true,[4,5,6]);b(++k,'ช่องว่าง = ไม่มีข้อมูลหรือรายละเอียดไม่ตรงยอดบัญชี • ยอดตามงวดค่าจ้าง',pale,muted,11);
+       b(k+=2,'03 | รายละเอียดการสอนประจำเดือน');rr(++k,['Coach','สาขา','วันที่สอน','ประเภท','ชื่อคลาส','เวลาเริ่ม','เวลาเช็กอิน'],true);
+       const details=exportRows({...data,records:data.records.filter(r=>String(r.coach_id)===x.id)});for(const d of details){rr(++k,d);sh.getRow(k).height=42;}if(!details.length)rr(++k,['ไม่มีรายการสอนในเดือนที่เลือก']);
+       sh.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
+     }
      const bytes=await wb.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const link=document.createElement('a');link.href=url;link.download=data.filename+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent='สร้างไฟล์ Excel เรียบร้อย';
    }catch(e){status.textContent='ส่งออก Excel ไม่สำเร็จ: '+e.message;}finally{excelButton.disabled=false;}
  });
