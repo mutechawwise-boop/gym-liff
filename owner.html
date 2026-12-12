@@ -1065,10 +1065,10 @@
         <p id="reportFinanceNote" class="finance-muted"></p>
         <div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>วันที่ตั้งรายการ</th><th>ประเภท</th><th>รายละเอียด</th><th>ยอดตั้งรายการ</th><th>ชำระสะสม</th><th>คงค้าง</th></tr></thead><tbody id="reportFinanceRows"></tbody></table></div>
       </div>
-      <div id="reportMembers" class="report-panel" hidden><div class="report-year-block"><h3>สมาชิกใหม่และการต่ออายุรายเดือน · <span id="reportMemberYearLabel"></span></h3><div id="reportYearMembersChart" class="report-chart"></div><p class="finance-muted">สมาชิกใหม่ = คำขอสมัครที่อนุมัติในเดือนนั้น · การต่ออายุ = ธุรกรรมต่ออายุที่ชำระแล้ว ไม่ใช่จำนวนสมาชิก Active ย้อนหลัง</p></div>
+      <div id="reportMembers" class="report-panel" hidden><div class="report-year-block"><div class="report-controls"><label>ปีวิเคราะห์สมาชิก (พ.ศ.) <select id="memberAnalyticsYear"></select></label><label>เดือน <select id="memberAnalyticsMonth"><option value="">ทั้งปี</option></select></label></div><h3>สมาชิกใหม่และการต่ออายุรายเดือน · <span id="reportMemberYearLabel"></span></h3><div id="reportYearMembersChart" class="report-chart"></div><p class="finance-muted">สมาชิกใหม่ = คำขอสมัครที่อนุมัติในเดือนนั้น · การต่ออายุ = ธุรกรรมต่ออายุที่ชำระแล้ว ไม่ใช่จำนวนสมาชิก Active ย้อนหลัง</p></div>
         <div class="report-stats"><article><span>สมาชิกทั้งหมด (ข้อมูลปัจจุบัน)</span><strong id="reportMembersTotal">—</strong></article><article><span>Active (ข้อมูลปัจจุบัน)</span><strong id="reportMembersActive">—</strong></article><article><span>หมดอายุ (ข้อมูลปัจจุบัน)</span><strong id="reportMembersExpired">—</strong></article></div>
         <p class="finance-muted">จำนวนสมาชิกเป็นสถานะปัจจุบัน ไม่ใช่ยอดย้อนหลัง ณ สิ้นเดือนที่เลือก</p>
-        <div class="report-controls"><input id="reportMemberSearch" type="search" placeholder="ค้นหาชื่อสมาชิก" aria-label="ค้นหาชื่อสมาชิก"><select id="reportMemberPlan" aria-label="แพ็กเกจ"><option value="">ทุกแพ็กเกจ</option></select><select id="reportMemberStatus" aria-label="สถานะ"><option value="">ทุกสถานะ</option><option value="Active">Active</option><option value="หมดอายุ">หมดอายุ</option><option value="ไม่ระบุ">ไม่ระบุ</option></select><span id="reportMemberCount"></span></div><div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>ชื่อสมาชิก</th><th>แพ็กเกจ</th><th>วันหมดอายุ</th><th>สถานะ</th></tr></thead><tbody id="reportMemberRows"></tbody></table></div>
+        <div class="report-controls"><input id="reportMemberSearch" type="search" placeholder="ค้นหาชื่อสมาชิก" aria-label="ค้นหาชื่อสมาชิก"><select id="reportMemberPlan" aria-label="แพ็กเกจ"><option value="">ทุกแพ็กเกจ</option></select><select id="reportMemberStatus" aria-label="สถานะ"><option value="">ทุกสถานะ</option><option value="Active">Active</option><option value="หมดอายุ">หมดอายุ</option><option value="ไม่ระบุ">ไม่ระบุ</option></select><select id="memberAnalyticsSort"><option value="period">เรียงยอดช่วงที่เลือก</option><option value="total">เรียงยอดสะสม</option><option value="name">เรียงชื่อ</option></select><span id="reportMemberCount"></span></div><div id="memberAnalyticsSummary" class="finance-muted" style="margin:12px 0"></div><div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>ชื่อสมาชิก</th><th>แพ็กเกจ</th><th>ยอดช่วงที่เลือก (บาท)</th><th>ยอดสะสมที่พบ (บาท)</th><th>วันหมดอายุ</th><th>สถานะปัจจุบัน</th></tr></thead><tbody id="reportMemberRows"></tbody></table></div>
       </div>
       <div id="reportClasses" class="report-panel" hidden><p class="finance-muted">รายงานการเข้าเรียนรายเดือนต้องใช้ข้อมูลคลาสย้อนหลังจาก API เพิ่มเติม ขณะนี้ยังไม่แสดงตัวเลขที่ไม่สามารถตรวจสอบได้</p></div>
       <div id="reportExport" class="report-panel" hidden><p class="finance-muted">ดาวน์โหลด CSV จากข้อมูลที่ระบบโหลดได้จริง (รองรับการเปิดใน Excel)</p><div class="report-controls"><button type="button" id="reportExportFinance">ส่งออกบัญชีทั่วไป CSV</button><button type="button" id="reportExportMembers">ส่งออกรายชื่อสมาชิก CSV</button></div><p id="reportExportMessage" class="finance-muted"></p></div>
@@ -2846,6 +2846,7 @@ function renderFinanceEntries() {
 }
 async function loadFinanceEntries() {
   financeBalanceSource=null;
+  renderOwnerReports();
   renderAnnualFinance();
   renderFinanceBalances(financeUI.month.value);
   openingSave.disabled=true; openingEdit.disabled=true; openingCancel.hidden=true; openingCash.disabled=openingBank.disabled=true;
@@ -3141,7 +3142,7 @@ async function exportAnnualFinance(){
 }
 document.getElementById('annualFinanceExport').addEventListener('click',exportAnnualFinance);
 
-reportYearSelect.addEventListener('change',()=>{renderAnnualFinance();loadYearlyReport();});
+reportYearSelect.addEventListener('change',()=>{memberAnalyticsYear.value=reportYearSelect.value;renderAnnualFinance();loadYearlyReport();renderOwnerReports();});
 
 // Read-only reports. Membership revenue is only complete for the current month.
 let reportOwnerSnapshot = null;
@@ -3158,6 +3159,18 @@ function reportDateLabel(v){const d=String(v||'').slice(0,10);return /^\d{4}-\d{
 
 function reportAmount(v){return Number(v||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function reportCell(row,value){const cell=row.insertCell();cell.textContent=String(value??'-');return cell;}
+const memberAnalyticsYear=document.getElementById('memberAnalyticsYear'),memberAnalyticsMonth=document.getElementById('memberAnalyticsMonth'),memberAnalyticsSort=document.getElementById('memberAnalyticsSort');
+for(const o of reportYearSelect.options)memberAnalyticsYear.add(new Option(o.textContent,o.value));
+memberAnalyticsYear.value=reportYearSelect.value;
+financeMonthNames.forEach((n,i)=>memberAnalyticsMonth.add(new Option(n,String(i+1).padStart(2,'0'))));
+function memberAnalyticsModel(payments,year,month,today){
+ const prefix=year+(month?'-'+month:'');const known=(month?prefix:year+'-12')>='2026-12'&&(month?prefix:year+'-01')<=today.slice(0,7);
+ const totals=new Map(),seen=new Set();let period=0,unlinked=0;
+ if(!Array.isArray(payments))return {valid:false,known,totals,period,unlinked};
+ for(const p of payments){const t=new Date(p.date||'');const n=Number(p.amount);if(!p.id||seen.has(String(p.id))||!Number.isFinite(t.getTime())||p.amount==null||p.amount===''||!Number.isFinite(n)||n<0)return {valid:false,known,totals:new Map(),period:0,unlinked:0};seen.add(String(p.id));const dt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(t);if(dt<'2026-12-01'||dt>today)continue;const cents=Math.round(n*100),match=dt.startsWith(prefix);if(match)period+=cents;if(p.memberId==null||p.memberId===''){if(match)unlinked+=cents;continue;}const k=String(p.memberId),v=totals.get(k)||{period:0,total:0};v.total+=cents;if(match)v.period+=cents;totals.set(k,v);}
+ return {valid:true,known,totals,period,unlinked};
+}
+for(const c of [memberAnalyticsYear,memberAnalyticsMonth,memberAnalyticsSort])c.addEventListener('change',()=>{if(c===memberAnalyticsYear){reportYearSelect.value=c.value;renderAnnualFinance();loadYearlyReport();}renderOwnerReports();});
 function renderOwnerReports(){
   const month=reportMonthInput.value;
   const entries=financeData.entries.filter(e=>!e.cancelled_at && e.status==='open' && String(e.entry_date||'').slice(0,7)===month).sort((a,b)=>String(b.entry_date).localeCompare(String(a.entry_date)));
@@ -3181,13 +3194,14 @@ function renderOwnerReports(){
   document.getElementById('reportMembersTotal').textContent=reportOwnerSnapshot?members.length:'—';
   document.getElementById('reportMembersActive').textContent=reportOwnerSnapshot?active:'—';
   document.getElementById('reportMembersExpired').textContent=reportOwnerSnapshot?members.filter(m=>m.membership_expiry_date&&String(m.membership_expiry_date).slice(0,10)<now).length:'—';
+  const analytics=memberAnalyticsModel(financeBalanceSource?.members,memberAnalyticsYear.value,memberAnalyticsMonth.value,now);const money=(n,ok)=>ok?reportAmount(n/100):'—';const summary=document.getElementById('memberAnalyticsSummary');const listed=new Set(members.map(m=>String(m.id)));const outside=[...analytics.totals].filter(([k])=>!listed.has(k)).reduce((a,[k,v])=>a+v.period,0)+analytics.unlinked;summary.textContent=analytics.valid?'รายรับสมาชิกช่วงที่เลือก: '+money(analytics.period,analytics.known)+' บาท · ยอดนอกบัญชีรายชื่อปัจจุบัน/ไม่ผูกสมาชิก: '+money(outside,analytics.known)+' บาท · ยอดสะสมที่พบตั้งแต่ 1 ธ.ค. 2569 ถึง '+reportDateLabel(now)+' (ไม่ใช่ยอดตลอดชีพ) · อ้างอิงวันที่อนุมัติ ไม่รวมเดือนทดลอง':'ยังไม่สามารถยืนยันข้อมูลการชำระเงิน';
   const mbody=document.getElementById('reportMemberRows');mbody.replaceChildren();
   const plan=document.getElementById('reportMemberPlan'),old=plan.value;plan.replaceChildren(new Option('ทุกแพ็กเกจ',''));for(const k of [...new Set(members.map(m=>m.membership_plan||m.plan_name).filter(Boolean))].sort())plan.add(new Option(reportPlanLabel(k),k));if([...plan.options].some(o=>o.value===old))plan.value=old;
   const query=document.getElementById('reportMemberSearch').value.trim().toLowerCase(),status=document.getElementById('reportMemberStatus').value;
-  const rows=members.map(m=>{const expiry=String(m.membership_expiry_date||'').slice(0,10);return {m,expiry,name:reportMemberName(m),plan:m.membership_plan||m.plan_name||'',status:!expiry?'ไม่ระบุ':expiry>=now?'Active':'หมดอายุ'};}).filter(r=>(!plan.value||r.plan===plan.value)&&(!status||r.status===status)&&(!query||[r.name,r.m.full_name,r.m.nickname,r.m.display_name,r.m.id].some(v=>String(v||'').toLowerCase().includes(query)))).sort((a,b)=>a.name.localeCompare(b.name,'th'));
+  const rows=members.map(m=>{const expiry=String(m.membership_expiry_date||'').slice(0,10);return {m,expiry,name:reportMemberName(m),plan:m.membership_plan||m.plan_name||'',status:!expiry?'ไม่ระบุ':expiry>=now?'Active':'หมดอายุ'};}).filter(r=>(!plan.value||r.plan===plan.value)&&(!status||r.status===status)&&(!query||[r.name,r.m.full_name,r.m.nickname,r.m.display_name,r.m.id].some(v=>String(v||'').toLowerCase().includes(query)))).sort((a,b)=>{const k=memberAnalyticsSort.value;return (k==='name'?0:(analytics.totals.get(String(b.m.id))?.[k]||0)-(analytics.totals.get(String(a.m.id))?.[k]||0))||a.name.localeCompare(b.name,'th');});
   document.getElementById('reportMemberCount').textContent=`แสดง ${rows.length} / ${members.length} คน`;
-  if(!rows.length){const r=mbody.insertRow();const c=r.insertCell();c.colSpan=4;c.textContent='ไม่พบสมาชิกตามตัวกรอง';}
-  for(const m of rows){const r=mbody.insertRow();[m.name,reportPlanLabel(m.plan),reportDateLabel(m.expiry),m.status].forEach(v=>reportCell(r,v));r.lastElementChild.style.color=m.status==='Active'?'#166534':m.status==='หมดอายุ'?'#b91c1c':'#475569';}
+  if(!rows.length){const r=mbody.insertRow();const c=r.insertCell();c.colSpan=6;c.textContent='ไม่พบสมาชิกตามตัวกรอง';}
+  for(const m of rows){const r=mbody.insertRow();[m.name,reportPlanLabel(m.plan),money(analytics.totals.get(String(m.m.id))?.period||0,analytics.valid&&analytics.known),money(analytics.totals.get(String(m.m.id))?.total||0,analytics.valid),reportDateLabel(m.expiry),m.status].forEach(v=>reportCell(r,v));r.lastElementChild.style.color=m.status==='Active'?'#166534':m.status==='หมดอายุ'?'#b91c1c':'#475569';}
 
 }
 reportMonthInput.addEventListener('change',renderOwnerReports);
