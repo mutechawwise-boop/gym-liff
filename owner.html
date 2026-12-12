@@ -3117,7 +3117,11 @@ function renderAnnualFinance(){
 }
 async function exportAnnualFinance(){
  const btn=document.getElementById('annualFinanceExport'),status=document.getElementById('annualFinanceStatus'),m=annualFinance;if(!m||!m.count)return;btn.disabled=true;
- try{if(!window.ExcelJS)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=resolve;s.onerror=()=>reject(Error('โหลด Excel ไม่สำเร็จ'));document.head.append(s);});
+ try{const members=reportOwnerSnapshot?.members, analytics=memberAnalyticsModel(financeBalanceSource?.members,String(m.year),'',m.today), visits=reportYearlyData?.year===m.year?reportYearlyData.attendanceCounts:null;
+ if(!Array.isArray(members)||!analytics.valid||!analytics.known||visits==null)throw Error('ข้อมูลรายงานสมาชิกยังไม่ครบ กรุณารีเฟรชข้อมูลแล้วลองใหม่');
+ const memberRows=members.filter(x=>!x.is_guest).map(x=>({name:reportMemberName(x),renew:analytics.totals.get(String(x.id))?.renew||0,visits:visits[String(x.id)]||0,paid:analytics.totals.get(String(x.id))?.period||0})).sort((a,b)=>b.paid-a.paid||a.name.localeCompare(b.name,'th'));
+ const memberPaid=memberRows.reduce((a,x)=>a+x.paid,0);
+ if(!window.ExcelJS)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=resolve;s.onerror=()=>reject(Error('โหลด Excel ไม่สำเร็จ'));document.head.append(s);});
  const wb=new window.ExcelJS.Workbook(),ws=wb.addWorksheet('รายงานรายปี',{views:[{state:'frozen',ySplit:2,showGridLines:false}]});
  ws.columns=[24,18,18,18,18,18,24,18].map(width=>({width}));
  const navy='FF18232F',green='FF087F5B',red='FFB45309',blue='FF245CA6',fmt='#,##0.00;[Red](#,##0.00);0.00';
@@ -3137,6 +3141,14 @@ async function exportAnnualFinance(){
  const breakdown=(title,items,label,color)=>{section(r++,title);header(r++,['รายการ','จำนวน (บาท)','สัดส่วน','กราฟ']);const total=items.reduce((s,x)=>s+x[1],0);if(!items.length){band(r++,1,8,'ไม่มีรายการ','FFF1F5F9','FF475569');}for(const [k,n] of items){row(r,[label(k),n/100,total?n/total:0]);ws.getCell(r,3).numFmt='0.0%';ws.mergeCells(r,4,r,8);bar(r,4,n,total,color);r++;}row(r,['รวม',total/100,total?1:0]);ws.getCell(r,3).numFmt='0.0%';r+=2;};
  breakdown('02 | รายรับสมาชิกตามแพ็กเกจ',m.plans,reportPlanLabel,blue);breakdown('03 | รายจ่ายจริงตามหมวดหมู่',m.cats,k=>k,red);
  band(r,1,8,'หมายเหตุ: อ้างอิงสถานะปัจจุบัน ไม่ใช่ snapshot ณ สิ้นเดือน • ค่าเฉลี่ยรวมเดือนปัจจุบัน • ผลต่างไม่ใช่กำไรสุทธิทางบัญชี','FFF1F5F9','FF475569',10);ws.getRow(r).height=32;
+ r+=2;section(r++,`04 | รายงานสมาชิกประจำปี ${m.year+543}`);
+ band(r,1,8,'รวมข้อมูลทั้งปี รวมช่วงทดลอง • สมาชิกปัจจุบันทุกคน (ไม่รวม Guest) • ไม่ใช้ตัวกรองหน้าจอ','FFE8EEF4','FF334155',11);ws.getRow(r++).height=30;
+ header(r++,['ชื่อสมาชิก','ต่ออายุ (ครั้ง)','เข้าเรียน (ครั้ง)','ยอดชำระ (บาท)','กราฟยอดชำระ']);
+ const memberMax=Math.max(1,...memberRows.map(x=>x.paid));
+ for(const x of memberRows){row(r,[x.name,x.renew,x.visits,x.paid/100]);ws.getCell(r,2).numFmt='0';ws.getCell(r,3).numFmt='0';ws.mergeCells(r,5,r,8);bar(r,5,x.paid,memberMax,blue);r++;}
+ row(r,['รวมสมาชิกในตาราง',memberRows.reduce((a,x)=>a+x.renew,0),memberRows.reduce((a,x)=>a+x.visits,0),memberPaid/100]);for(let i=1;i<=8;i++)paint(ws.getCell(r,i),'FFE8EEF4',navy,true);ws.getCell(r,2).numFmt='0';ws.getCell(r++,3).numFmt='0';
+ row(r++,['ยอดนอกบัญชีรายชื่อ',null,null,(analytics.period-memberPaid)/100]);row(r++,['ยอดสมาชิกทั้งปี',null,null,analytics.period/100]);
+ band(r,1,8,'หมายเหตุ: ยอดสมาชิกอ้างอิงวันที่อนุมัติและประวัติที่บันทึกไว้ จึงอาจต่างจากรายงานการเงินด้านบนที่ไม่รวมช่วงทดลอง','FFF1F5F9','FF475569',10);ws.getRow(r).height=32;
  ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,paperSize:9,printArea:`A1:H${r}`};
  const url=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download=`GAMBIT_Annual_${m.year}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent='สร้างไฟล์แล้ว';
  }catch(e){status.textContent=e.message;}finally{btn.disabled=!annualFinance?.count;}
