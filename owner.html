@@ -919,8 +919,12 @@
         <form id="financeOpeningForm">
           <label>เงินสดยกมา (บาท) <input id="financeOpeningCash" type="number" min="0" max="999999999999.99" step="0.01" required></label>
           <label>เงินในบัญชียกมา (บาท) <input id="financeOpeningBank" type="number" min="0" max="999999999999.99" step="0.01" required></label>
+          <label id="financeOpeningReasonWrap" hidden>เหตุผลในการแก้ไข <input id="financeOpeningReason" maxlength="1000"></label>
+          <button type="button" id="financeOpeningCancel" hidden>ยกเลิก</button>
           <button id="financeOpeningSave" type="submit" disabled>บันทึกยอดยกมา</button>
         </form>
+        <button type="button" id="financeOpeningEdit" hidden>แก้ไขยอดยกมา</button>
+        <details id="financeOpeningHistory" hidden><summary>ประวัติแก้ไขยอดยกมา</summary><div></div></details>
         <p id="financeOpeningMessage" role="status">กำลังโหลดข้อมูล</p>
       </details>
       <details class="finance-breakdown" open>
@@ -2539,20 +2543,41 @@ const openingCash=document.getElementById('financeOpeningCash');
 const openingBank=document.getElementById('financeOpeningBank');
 const openingSave=document.getElementById('financeOpeningSave');
 const openingMessage=document.getElementById('financeOpeningMessage');
+const openingEdit=document.getElementById('financeOpeningEdit');
+const openingCancel=document.getElementById('financeOpeningCancel');
+const openingReason=document.getElementById('financeOpeningReason');
+const openingReasonWrap=document.getElementById('financeOpeningReasonWrap');
+const openingHistory=document.getElementById('financeOpeningHistory');
+let openingRow=null, openingEditing=false;
 function renderFinanceOpening(row){
+  openingRow=row; openingEditing=false;
   openingCash.disabled=openingBank.disabled=openingSave.disabled=!!row;
-  if(row){openingCash.value=row.cash;openingBank.value=row.bank;}
+  openingEdit.hidden=!row; openingEdit.disabled=false;
+  openingCancel.hidden=openingReasonWrap.hidden=true; openingReason.required=false; openingReason.value='';
+  openingSave.textContent='บันทึกยอดยกมา';
+  openingCash.value=row?.cash??''; openingBank.value=row?.bank??'';
   openingMessage.textContent=row?'บันทึกยอดยกมาแล้ว · เงินสด '+financeMoney(row.cash)+' บาท · เงินในบัญชี '+financeMoney(row.bank)+' บาท':'ยังไม่ได้กำหนดยอดยกมา';
+  const history=Array.isArray(row?.edit_history)?row.edit_history:[];
+  openingHistory.hidden=!history.length; const box=openingHistory.querySelector('div');box.replaceChildren();
+  for(const h of [...history].reverse()){const p=document.createElement('p');p.textContent=`${new Date(h.at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})} · เงินสด ${financeMoney(h.old_cash)} → ${financeMoney(h.cash)} · บัญชี ${financeMoney(h.old_bank)} → ${financeMoney(h.bank)} · ${h.reason}`;box.append(p);}
 }
+openingEdit.onclick=()=>{if(!openingRow)return;openingEditing=true;openingEdit.hidden=true;openingCancel.hidden=openingReasonWrap.hidden=false;openingReason.required=true;openingCash.disabled=openingBank.disabled=openingSave.disabled=false;openingSave.textContent='ยืนยันการแก้ไข';openingCash.focus();};
+openingCancel.onclick=()=>renderFinanceOpening(openingRow);
 openingForm.addEventListener('submit',async event=>{
   event.preventDefault();
-  if(openingSave.disabled || !confirm('ยืนยันยอดเงินจริง ณ ต้นวันที่ 1 ธันวาคม 2569? บันทึกได้ครั้งเดียว'))return;
-  openingSave.disabled=true;
+  if(openingSave.disabled)return;
+  const editing=openingEditing;
+  if(editing&&!openingReason.value.trim()){openingReason.focus();return;}
+  if(!confirm(editing?'ยืนยันแก้ไขยอดยกมา? ยอดคงเหลือทุกเดือนจะเปลี่ยนตาม':'ยืนยันยอดเงินจริง ณ ต้นวันที่ 1 ธันวาคม 2569?'))return;
+  const body={action:editing?'edit_opening_balance':'set_opening_balance',cash:openingCash.value,bank:openingBank.value};
+  if(editing)Object.assign(body,{old_cash:String(openingRow.cash),old_bank:String(openingRow.bank),revision:openingRow.revision??0,reason:openingReason.value.trim()});
+  openingSave.disabled=openingCancel.disabled=openingCash.disabled=openingBank.disabled=openingReason.disabled=true;
   try{
-    const r=await fetch('/api/admin-dashboard?mode=finance',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},body:JSON.stringify({action:'set_opening_balance',cash:openingCash.value,bank:openingBank.value})});
+    const r=await fetch('/api/admin-dashboard?mode=finance',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},body:JSON.stringify(body)});
     const data=await r.json();if(!r.ok||!data.success)throw new Error(data.error||'บันทึกไม่สำเร็จ');
     await loadFinanceEntries();
   }catch(e){openingMessage.textContent=e.message+' · กรุณารีเฟรชรายการก่อนลองใหม่';}
+  finally{openingCancel.disabled=openingReason.disabled=false;}
 });
 let financeMemberMonthRevenue = null;
 let financeMemberPaymentHistory = [];
@@ -2820,7 +2845,7 @@ function renderFinanceEntries() {
 async function loadFinanceEntries() {
   financeBalanceSource=null;
   renderFinanceBalances(financeUI.month.value);
-  openingSave.disabled=true;
+  openingSave.disabled=true; openingEdit.disabled=true; openingCancel.hidden=true; openingCash.disabled=openingBank.disabled=true;
   financeUI.loadMessage.textContent = "กำลังโหลดรายการบัญชี...";
   try {
     const response = await fetch("/api/admin-dashboard?mode=finance", {headers:{"x-admin-key":sessionStorage.getItem("gambitAdminKey") || ""},cache:"no-store"});
