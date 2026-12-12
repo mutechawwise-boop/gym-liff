@@ -766,7 +766,7 @@
 
 <section class="card coach-work-card" id="coachWorkCard">
   <div class="coach-work-heading"><div><div class="coach-work-eyebrow">COACH ATTENDANCE</div><h2>เช็กอินการสอน</h2><p>เลือกคลาสที่สอนแล้วบันทึกเวลาเข้าได้เลย ไม่ต้องเช็กเอาต์</p></div><div class="coach-work-total"><strong id="coachWorkCount">0</strong><span>คลาสวันนี้</span></div></div>
-  <div class="coach-work-form"><label for="coachWorkBranch">สาขาที่สอน</label><select id="coachWorkBranch" style="display:block;width:100%;padding:13px 14px;margin:0 0 16px;border:1px solid #d8dde1;border-radius:12px;background:white"><option value="">กำลังโหลดสาขา...</option></select><label for="coachWorkClass">คลาสที่สอนวันนี้</label><select id="coachWorkClass"><option value="">กำลังโหลดตารางเรียน...</option></select><label class="coach-private-option"><input type="checkbox" id="coachPrivateToggle"><span>＋ เพิ่มคลาส Private</span></label><div id="coachPrivateFields" hidden><label>ชื่อคลาส Private <input id="coachPrivateName" maxlength="100" placeholder="เช่น Private BJJ 1:1"></label><label>เวลาเริ่มคลาส <input id="coachPrivateTime" type="time"></label></div><button type="button" id="coachWorkIn">เช็กอินคลาสที่สอน</button><p id="coachWorkMessage" role="status" aria-live="polite"></p></div>
+  <div class="coach-work-form"><label for="coachWorkBranch">สาขาที่สอน</label><select id="coachWorkBranch" style="display:block;width:100%;padding:13px 14px;margin:0 0 16px;border:1px solid #d8dde1;border-radius:12px;background:white"><option value="">กำลังโหลดสาขา...</option></select><label for="coachWorkClass">คลาสที่สอนวันนี้</label><select id="coachWorkClass"><option value="">กำลังโหลดตารางเรียน...</option></select><label class="coach-private-option"><input type="checkbox" id="coachPrivateToggle"><span>＋ เพิ่มคลาส Private</span></label><div id="coachPrivateFields" hidden><label>ชื่อคลาส Private <input id="coachPrivateName" maxlength="100" placeholder="เช่น Private BJJ 1:1"></label><label>เวลาเริ่มคลาส <input id="coachPrivateTime" type="time"></label></div><label for="coachTeachingContent">เนื้อหาที่สอนวันนี้ (จำเป็น)</label><textarea id="coachTeachingContent" required maxlength="2000" rows="4" placeholder="เทคนิคหรือรายละเอียดการฝึกซ้อม" style="display:block;width:100%;box-sizing:border-box;border:1px solid #d8dde1;border-radius:12px;padding:12px;font:inherit;margin:0 0 16px"></textarea><button type="button" id="coachWorkIn">เช็กอินคลาสที่สอน</button><p id="coachWorkMessage" role="status" aria-live="polite"></p></div>
   <div class="coach-work-history"><div class="coach-work-history-head"><h3>รายการเช็กอินวันนี้</h3><span id="coachWorkCountBadge" class="coach-work-count-badge">0 คลาส</span></div><div id="coachWorkStatus" aria-live="polite">กำลังโหลด...</div></div>
 
 <div class="coach-work-history" id="coachHistorySection">
@@ -3073,6 +3073,11 @@ await loadOverview();
 
   loadOverview();
 }
+ function appendTeachingLog(parent,item){
+ const p=document.createElement("p");p.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px";p.textContent="เนื้อหาการสอน: "+(item.teaching_content||"ไม่ได้บันทึก");parent.appendChild(p);
+ const b=document.createElement("button");b.type="button";b.textContent="แก้ไขเนื้อหา";b.style.cssText="width:auto;font-size:12px;padding:6px 10px";parent.appendChild(b);
+ b.onclick=()=>{b.hidden=true;const t=document.createElement("textarea");t.rows=4;t.maxLength=2000;t.value=item.teaching_content||"";t.style.width="100%";const save=document.createElement("button"),cancel=document.createElement("button"),msg=document.createElement("span");save.type=cancel.type="button";save.textContent="บันทึก";cancel.textContent="ยกเลิก";parent.append(t,save,cancel,msg);const close=()=>{t.remove();save.remove();cancel.remove();msg.remove();b.hidden=false};cancel.onclick=close;save.onclick=async()=>{const content=t.value.trim();if(!content||content.length>2000){msg.textContent="กรุณากรอกเนื้อหา 1–2000 ตัวอักษร";return;}save.disabled=cancel.disabled=true;try{const r=await fetch("/api/admin-dashboard?mode=coach-attendance&view=teaching-log",{method:"POST",headers:{"Content-Type":"application/json","x-coach-session":sessionStorage.getItem("gambitCoachSession")||""},body:JSON.stringify({checkin_id:item.id,teaching_content:content})}),d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"บันทึกไม่สำเร็จ");item.teaching_content=content;p.textContent="เนื้อหาการสอน: "+content;close();}catch(e){msg.textContent=e.message;save.disabled=cancel.disabled=false;}};};
+ }
  async function loadCoachWork(){
   const token=sessionStorage.getItem("gambitCoachSession"),card=document.getElementById("coachWorkCard");if(!token){card.hidden=true;return;}card.hidden=false;
   const r=await fetch("/api/admin-dashboard?mode=coach-attendance",{headers:{"x-coach-session":token}}),d=await r.json();if(!r.ok)throw Error(d.error||"โหลดประวัติไม่สำเร็จ");
@@ -3085,7 +3090,7 @@ await loadOverview();
     const left=document.createElement("div");left.className="coach-work-record-info";
     const name=document.createElement("strong");name.textContent=item.class_name||"คลาส";
     const kind=document.createElement("span");kind.className="coach-work-kind";kind.textContent=item.kind==="private"?"คลาส Private":"คลาสประจำวัน";
-    left.append(name,kind);
+    left.append(name,kind); appendTeachingLog(left,item);
     const right=document.createElement("div");right.className="coach-work-record-meta";
     const badge=document.createElement("span");badge.className="coach-work-done";badge.textContent="✓ เช็กอินแล้ว";
     const time=document.createElement("time");time.textContent=new Date(item.checked_in_at).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit"})+" น.";
@@ -3905,6 +3910,7 @@ time.style.cssText = `
   overflow-wrap:anywhere;
 `;
 
+const teachingBox=document.createElement("div");teachingBox.style.gridColumn="1/-1";appendTeachingLog(teachingBox,item);row.appendChild(teachingBox);
 const editBtn = document.createElement("button");
 editBtn.type = "button";
 editBtn.textContent = "ขอแก้ไข";
@@ -4006,7 +4012,8 @@ document.getElementById("coachHistoryBranch")
  document.getElementById("coachWorkIn").addEventListener("click",async()=>{
   const btn=document.getElementById("coachWorkIn"),msg=document.getElementById("coachWorkMessage");btn.disabled=true;msg.textContent="กำลังบันทึก...";
   try{const branchId=Number(document.getElementById("coachWorkBranch").value);if(!branchId)throw Error("กรุณาเลือกสาขา");if(!privateToggle.checked&&!document.getElementById("coachWorkClass").value)throw Error("กรุณาเลือกคลาส");const body=privateToggle.checked?{action:"checkin",kind:"private",branchId,privateName:document.getElementById("coachPrivateName").value,privateTime:document.getElementById("coachPrivateTime").value}:{action:"checkin",kind:"regular",classSessionId:Number(document.getElementById("coachWorkClass").value),branchId};
-  const r=await fetch("/api/admin-dashboard?mode=coach-attendance",{method:"POST",headers:{"Content-Type":"application/json","x-coach-session":sessionStorage.getItem("gambitCoachSession")||""},body:JSON.stringify(body)}),d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"บันทึกไม่สำเร็จ");msg.textContent="บันทึกเช็กอินคลาสสำเร็จ";await loadCoachWork();}catch(e){msg.textContent=e.message}finally{btn.disabled=false}
+  body.teaching_content=document.getElementById("coachTeachingContent").value.trim();if(!body.teaching_content||body.teaching_content.length>2000)throw Error("กรุณากรอกเนื้อหาการสอน 1–2000 ตัวอักษร");
+  const r=await fetch("/api/admin-dashboard?mode=coach-attendance",{method:"POST",headers:{"Content-Type":"application/json","x-coach-session":sessionStorage.getItem("gambitCoachSession")||""},body:JSON.stringify(body)}),d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"บันทึกไม่สำเร็จ");document.getElementById("coachTeachingContent").value="";msg.textContent="บันทึกเช็กอินคลาสสำเร็จ";await loadCoachWork();}catch(e){msg.textContent=e.message}finally{btn.disabled=false}
  });
 
 
