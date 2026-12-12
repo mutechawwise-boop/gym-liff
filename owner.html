@@ -402,6 +402,8 @@
 .finance-compact-heading {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;}
 .finance-compact-heading h2 {margin:0;font-size:23px;}
 .finance-compact-heading label {display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;}
+.finance-period-controls {display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
+.finance-compact-heading select {width:auto;min-width:100px;border:1px solid #d6d9de;border-radius:9px;padding:8px 10px;font:inherit;background:#fff;color:#111;}
 .finance-compact-heading input {border:1px solid #d6d9de;border-radius:9px;padding:8px 10px;font:inherit;max-width:190px;}
 .finance-main-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 .finance-main-stat {border:1px solid #e4e6e9;border-radius:13px;background:#fafafa;padding:14px;min-width:0;}
@@ -895,7 +897,7 @@
     <section id="financeOverview" class="owner-card finance-compact-page">
       <div class="finance-compact-heading">
         <h2>💰 การเงิน</h2>
-        <label for="financeMonthFilter">เดือนที่แสดง <input type="month" id="financeMonthFilter"></label>
+        <div class="finance-period-controls"><label for="financeMonthSelect">เดือน <select id="financeMonthSelect"></select></label><label for="financeYearSelect">ปี (พ.ศ.) <select id="financeYearSelect"></select></label><input type="hidden" id="financeMonthFilter"></div>
       </div>
       <div class="finance-main-grid" aria-label="ภาพรวมการเงิน">
         <article class="finance-main-stat">
@@ -2864,7 +2866,28 @@ async function loadFinanceEntries() {
   }
 }
 financeUI.type.addEventListener("change", renderFinanceCategories);
-financeUI.month.addEventListener("change", renderFinanceEntries);
+const financeMonthSelect = document.getElementById('financeMonthSelect');
+const financeYearSelect = document.getElementById('financeYearSelect');
+const financeMonthNames = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+financeMonthNames.forEach((name,i)=>financeMonthSelect.add(new Option(name,String(i+1).padStart(2,'0'))));
+function setFinancePeriod(period){
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return;
+  const [year,month]=period.split('-');
+  if(!Array.from(financeYearSelect.options).some(o=>o.value===year)){
+    financeYearSelect.add(new Option(String(Number(year)+543),year));
+  }
+  financeUI.month.value=period;
+  financeYearSelect.value=year;
+  financeMonthSelect.value=month;
+}
+const financeCurrentYear=Number(financeLocalDate().slice(0,4));
+for(let y=financeCurrentYear+1;y>=Math.min(2026,financeCurrentYear);y--){financeYearSelect.add(new Option(String(y+543),String(y)));}
+function changeFinancePeriod(){
+  setFinancePeriod(financeYearSelect.value+'-'+financeMonthSelect.value);
+  renderFinanceEntries();
+}
+financeMonthSelect.addEventListener('change',changeFinancePeriod);
+financeYearSelect.addEventListener('change',changeFinancePeriod);
 document.getElementById("financeRefreshButton").addEventListener("click", loadFinanceEntries);
 financeUI.form.addEventListener("submit", async event => {
   event.preventDefault();
@@ -2898,7 +2921,7 @@ financeUI.form.addEventListener("submit", async event => {
     financeUI.message.textContent = paymentWarning || `บันทึกสำเร็จ · เลขรายการ ${data.entry?.id ?? "-"}`;
     financeUI.form.reset(); financeUI.type.value = "income"; renderFinanceCategories();
     document.getElementById("financeEntryDate").value = financeLocalDate();
-    financeUI.month.value = entryDate.slice(0,7);
+    setFinancePeriod(entryDate.slice(0,7));
     await loadFinanceEntries();
   } catch (error) { financeUI.message.textContent = `บันทึกไม่สำเร็จ: ${error.message}`; }
   finally { button.disabled = false; }
@@ -2956,7 +2979,7 @@ document.getElementById("financePrintButton").addEventListener("click", () => {
   win.document.close(); win.focus();
 });
 
-financeUI.month.value = financeLocalDate().slice(0,7);
+setFinancePeriod(financeLocalDate().slice(0,7));
 document.getElementById("financeEntryDate").value = financeLocalDate();
 
 
