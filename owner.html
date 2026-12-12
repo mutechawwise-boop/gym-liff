@@ -3348,30 +3348,37 @@ startOwnerDashboard();
    return {selectedMonth,selectedCoach,selectedBranch,branchName,records,summary,names,filename};
  }
  function exportRows(data){return data.records.map(r=>[data.names.get(String(r.coach_id))||"Coach #"+r.coach_id,([...branch.options].find(o=>o.value===String(r.branch_id))?.text||String(r.branch_id||"-")),String(r.work_date||"").slice(0,10),r.kind==="private"?"Private":"ปกติ",r.class_name||"-",String(r.scheduled_start_time||"").slice(0,5)||"-",time(r.checked_in_at)]);}
- let sheetPromise;
- function loadSheetJS(){
-   if(window.XLSX)return Promise.resolve(window.XLSX);
-   if(!sheetPromise)sheetPromise=new Promise((resolve,reject)=>{
-     const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
-     script.onload=()=>window.XLSX?resolve(window.XLSX):reject(Error("โหลดเครื่องมือ Excel ไม่สำเร็จ"));
-     script.onerror=()=>reject(Error("โหลดเครื่องมือ Excel ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต"));
-     document.head.appendChild(script);
-   }).catch(e=>{sheetPromise=null;throw e;});
-   return sheetPromise;
- }
- function safeSheetName(name){return String(name).replace(/[\\/?*\[\]:]/g," ").slice(0,31)||"Coach";}
- function excelSheet(XLSX,rows,widths){const ws=XLSX.utils.aoa_to_sheet(rows);ws["!cols"]=widths.map(w=>({wch:w}));ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:rows[0].length-1}})};return ws;}
- excelButton.addEventListener("click",async()=>{
-   excelButton.disabled=true;status.textContent="กำลังเตรียม Excel...";
+ let coachExcelPromise;
+ function loadCoachExcel(){if(window.ExcelJS)return Promise.resolve(window.ExcelJS);if(!coachExcelPromise)coachExcelPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';script.onload=()=>window.ExcelJS?resolve(window.ExcelJS):reject(Error('โหลด Excel ไม่สำเร็จ'));script.onerror=()=>reject(Error('โหลด Excel ไม่สำเร็จ'));document.head.appendChild(script);}).catch(e=>{coachExcelPromise=null;throw e;});return coachExcelPromise;}
+ excelButton.addEventListener('click',async()=>{
+   excelButton.disabled=true;status.textContent='กำลังเตรียม Excel...';
    try{
-     const data=await getExportData(),XLSX=await loadSheetJS(),wb=XLSX.utils.book_new();
-     const summary=[["Coach","คลาสทั้งหมด","คลาสปกติ","Private","เดือน"],...data.summary.map(s=>[s.name,s.total,s.regular,s.private,data.selectedMonth])];
-     XLSX.utils.book_append_sheet(wb,excelSheet(XLSX,summary,[26,17,16,15,15]),"สรุปรายเดือน");
-     const header=["Coach","สาขา","วันที่สอน","ประเภท","ชื่อคลาส","เวลาเริ่ม","เวลาเช็กอิน"];
-     XLSX.utils.book_append_sheet(wb,excelSheet(XLSX,[header,...exportRows(data)],[26,24,16,14,45,16,18]),"รายละเอียดคลาส");
-     XLSX.writeFile(wb,data.filename+".xlsx");status.textContent="สร้างไฟล์ Excel เรียบร้อย";
-   }catch(e){status.textContent="ส่งออก Excel ไม่สำเร็จ: "+e.message;}
-   finally{excelButton.disabled=false;}
+     const data=await getExportData(),ExcelJS=await loadCoachExcel(),wb=new ExcelJS.Workbook();
+     wb.calcProperties.fullCalcOnLoad=true;
+     const ws=wb.addWorksheet('สรุปรายเดือน',{views:[{showGridLines:false,state:'frozen',ySplit:2}]});
+     ws.columns=[24,15,15,16,20,20,20,30].map(width=>({width}));
+     const navy='FF202B38',blue='FF345C82',muted='FF475569',pale='FFF1F5F9',white='FFFFFFFF',yellow='FFFFF2CC',fmt='#,##0.00';
+     const paint=(c,bg,fg=navy,bold=false,size=11)=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:bg}};c.font={name:'Tahoma',size,bold,color:{argb:fg}};c.alignment={vertical:'middle',wrapText:true};};
+     const band=(r,a,b,v,bg=navy,fg=white,size=12)=>{ws.mergeCells(r,a,r,b);const c=ws.getCell(r,a);c.value=v;paint(c,bg,fg,true,size);return c;};
+     const row=(r,values,head=false)=>{ws.getRow(r).height=head?32:26;values.forEach((v,i)=>{const c=ws.getCell(r,i+1);c.value=v;paint(c,head?navy:r%2?pale:white,head?white:navy,head);});};
+     const items=[...data.summary].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));const total=items.reduce((a,x)=>a+x.total,0),regular=items.reduce((a,x)=>a+x.regular,0),special=items.reduce((a,x)=>a+x.private,0);
+     const [yy,mm]=data.selectedMonth.split('-').map(Number);const period=new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(yy,mm-1,1)));
+     band(1,1,8,'GAMBIT JIUJITSU | COACH MONTHLY REPORT',navy,white,20);ws.getRow(1).height=40;
+     band(2,1,8,period+' • '+data.branchName+' • '+(data.selectedCoach?'รายบุคคล':'ทุกคน'),pale,muted);ws.getRow(2).height=28;
+     [['โค้ชที่มีรายการ',items.length],['คลาสทั้งหมด',total],['คลาสปกติ',regular],['คลาสพิเศษ / Private',special]].forEach(([label,v],i)=>{band(4,i*2+1,i*2+2,label,pale,muted);band(5,i*2+1,i*2+2,v,pale,blue,24);});ws.getRow(4).height=26;ws.getRow(5).height=40;
+     band(7,1,8,'01 | เปรียบเทียบจำนวนคลาสและสัดส่วนการสอน');ws.getRow(7).height=28;
+     row(8,['Coach','คลาสทั้งหมด','สัดส่วน','กราฟจำนวนคลาส'],true);ws.mergeCells(8,4,8,8);
+     const max=Math.max(1,...items.map(x=>x.total));let r=9;
+     for(const x of items){row(r,[x.name,x.total,total?x.total/total:0]);ws.getCell(r,3).numFmt='0.0%';const c=band(r,4,8,'█'.repeat(Math.round(x.total/max*32)),white,blue,12);c.alignment={vertical:'middle',shrinkToFit:true};r++;}
+     r++;band(r++,1,8,'02 | สรุปการทำงานและค่าตอบแทน (บาท)');band(r++,1,8,'ช่องสีเหลืองกรอกเอง • ยอดรวมคำนวณอัตโนมัติ • ไม่ส่งข้อมูลกลับระบบ',pale,muted,11);
+     const header=r;row(r++,['Coach','คลาสทั้งหมด','คลาสปกติ','คลาสพิเศษ','เงินเดือน','ค่าจ้างคลาสเสริม','รวมจ่าย','หมายเหตุ'],true);const first=r;
+     for(const x of items){row(r,[x.name,x.total,x.regular,x.private,null,null,{formula:`SUM(E${r}:F${r})`,result:0},null]);for(const col of [5,6,8])paint(ws.getCell(r,col),yellow);for(const col of [5,6,7])ws.getCell(r,col).numFmt=fmt;for(const col of [5,6])ws.getCell(r,col).dataValidation={type:'decimal',operator:'greaterThanOrEqual',formulae:[0],allowBlank:true,showErrorMessage:true,error:'กรอกจำนวนเงินตั้งแต่ 0 ขึ้นไป'};r++;}
+     const last=r-1;row(r,['รวม',...['B','C','D','E','F','G'].map((c,i)=>({formula:`SUM(${c}${first}:${c}${last})`,result:[total,regular,special,0,0,0][i]}))],true);for(const col of [5,6,7])ws.getCell(r,col).numFmt=fmt;ws.autoFilter={from:{row:header,column:1},to:{row:last,column:8}};
+     r+=2;band(r++,1,8,'03 | รายละเอียดการสอน');row(r++,['Coach','สาขา','วันที่สอน','ประเภท','ชื่อคลาส','เวลาเริ่ม','เวลาเช็กอิน'],true);
+     for(const detail of exportRows(data)){row(r,detail);ws.getRow(r).height=42;r++;}
+     ws.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
+     const bytes=await wb.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const link=document.createElement('a');link.href=url;link.download=data.filename+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent='สร้างไฟล์ Excel เรียบร้อย';
+   }catch(e){status.textContent='ส่งออก Excel ไม่สำเร็จ: '+e.message;}finally{excelButton.disabled=false;}
  });
  function escapeExport(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
  pdfButton.addEventListener("click",async()=>{
