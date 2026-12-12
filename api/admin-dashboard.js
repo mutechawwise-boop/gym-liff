@@ -985,6 +985,22 @@ if (url.searchParams.get("mode") === "yearly-report") {
     }
     throw new Error("ข้อมูลรายงานมากเกินขีดจำกัด กรุณาติดต่อผู้ดูแลระบบ");
   }
+  let attendanceCounts = null;
+  try {
+    const liveStart = year === 2026 ? '2026-12-01' : `${year}-01-01`;
+    const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const rows = year < 2026 || liveStart > today ? [] : await allRows(`attendance?select=id,member_id,session_id,class_sessions!inner(session_date,status)&class_sessions.session_date=gte.${liveStart}&class_sessions.session_date=lt.${year+1}-01-01&class_sessions.session_date=lte.${today}&class_sessions.status=neq.cancelled&order=id.asc`);
+    const counts = new Map(), seen = new Set();
+    for (const r of rows) {
+      if (r.member_id == null || r.session_id == null) continue;
+      const key = `${r.member_id}:${r.session_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const id = String(r.member_id);
+      counts.set(id,(counts.get(id)||0)+1);
+    }
+    attendanceCounts = Object.fromEntries(counts);
+  } catch (e) { console.error('Member attendance report failed',e); }
   const [registrations, renewals] = await Promise.all([
     allRows(`member_registration?select=id,payment_amount,approved_at&registration_status=eq.approved&approved_at=gte.${encodeURIComponent(start)}&approved_at=lt.${encodeURIComponent(end)}&order=approved_at.asc,id.asc`),
     allRows(`membership_transactions?select=id,amount,approved_at&transaction_type=eq.renewal&payment_status=eq.paid&approved_at=gte.${encodeURIComponent(start)}&approved_at=lt.${encodeURIComponent(end)}&order=approved_at.asc,id.asc`)
@@ -1013,7 +1029,7 @@ if (url.searchParams.get("mode") === "yearly-report") {
     row.renewals += 1;
     row.memberIncome += Number(item.amount || 0);
   }
-  return json({ success: true, year, months: monthRows,
+  return json({ success: true, year, months: monthRows, attendanceCounts,
     note: "Member income is grouped by approval date in Bangkok; November 2026 is a trial month." });
 }
 
