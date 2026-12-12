@@ -1054,7 +1054,7 @@
         <button type="button" class="report-tab" data-report-tab="export" aria-selected="false">ส่งออกรายงาน</button>
       </div>
       <div id="reportFinance" class="report-panel">
-        <div class="report-year-block"><div class="report-controls"><label>ปีรายงาน (ค.ศ.) <select id="reportYear"></select></label><span class="finance-muted">กราฟทั้งปี · พฤศจิกายน 2569 เป็นช่วงทดลอง</span></div><p id="reportYearMessage" class="finance-muted">กำลังโหลดกราฟรายปี...</p><div class="report-chart-grid"><div><h3>รายรับ–รายจ่ายเงินจริงรายเดือน</h3><div id="reportYearFinanceChart" class="report-chart"></div></div><div><h3>รายรับสมาชิกเทียบรายจ่ายทั่วไป</h3><div id="reportYearMixChart" class="report-chart"></div></div></div><p class="finance-muted">รายรับ = ค่าสมาชิกที่อนุมัติ + รายรับอื่นที่รับเงินจริง · รายจ่าย = รายจ่ายทั่วไปที่จ่ายเงินจริง · ผลต่างไม่ใช่กำไรสุทธิทางบัญชี</p></div>
+        <div class="report-year-block"><div class="report-controls"><label>ปีรายงาน (พ.ศ.) <select id="reportYear"></select></label><span class="finance-muted">กราฟทั้งปี · พฤศจิกายน 2569 เป็นช่วงทดลอง</span></div><div id="annualFinanceBody"></div><div class="report-controls"><button type="button" id="annualFinanceExport" disabled>ดาวน์โหลด Excel รายปี</button><span id="annualFinanceStatus"></span></div><p id="reportYearMessage" class="finance-muted">กำลังโหลดกราฟรายปี...</p><div class="report-chart-grid"><div><h3>รายรับ–รายจ่ายเงินจริงรายเดือน</h3><div id="reportYearFinanceChart" class="report-chart"></div></div><div><h3>รายรับสมาชิกเทียบรายจ่ายทั่วไป</h3><div id="reportYearMixChart" class="report-chart"></div></div></div><p class="finance-muted">รายรับ = ค่าสมาชิกที่อนุมัติ + รายรับอื่นที่รับเงินจริง · รายจ่าย = รายจ่ายทั่วไปที่จ่ายเงินจริง · ผลต่างไม่ใช่กำไรสุทธิทางบัญชี</p></div>
         <div class="report-stats">
           <article><span>รายรับสมาชิกที่ยืนยันได้</span><strong id="reportMemberRevenue">—</strong></article>
           <article><span>รายรับอื่นที่ตั้งรายการ</span><strong id="reportOtherIncome">0.00</strong></article>
@@ -2846,6 +2846,7 @@ function renderFinanceEntries() {
 }
 async function loadFinanceEntries() {
   financeBalanceSource=null;
+  renderAnnualFinance();
   renderFinanceBalances(financeUI.month.value);
   openingSave.disabled=true; openingEdit.disabled=true; openingCancel.hidden=true; openingCash.disabled=openingBank.disabled=true;
   financeUI.loadMessage.textContent = "กำลังโหลดรายการบัญชี...";
@@ -2858,7 +2859,7 @@ async function loadFinanceEntries() {
     renderFinanceOpening(data.openingBalance);
     renderFinanceCategories(); renderFinanceEntries(); renderOwnerReports();
     financeUI.loadMessage.textContent = `โหลดสำเร็จ · รายการทั้งหมด ${financeData.entries.length} รายการ`;
-    if (reportYearlyData) renderYearlyReport();
+    if (reportYearlyData) renderYearlyReport(); else renderAnnualFinance();
   } catch (error) {
     financeUI.loadMessage.textContent = `โหลดบัญชีไม่สำเร็จ: ${error.message}`;
     financeUI.tbody.replaceChildren();
@@ -3067,6 +3068,7 @@ function reportSvgBars(elementId, series, year){
   el.appendChild(svg);
 }
 function renderYearlyReport(){
+  renderAnnualFinance();
   if(!reportYearlyData)return;
   const year=Number(reportYearSelect.value),now=financeLocalDate().slice(0,7),firstLive='2026-12';
   const months=reportYearlyData.months||[];
@@ -3088,7 +3090,33 @@ async function loadYearlyReport(){
   try{const response=await fetch(`/api/admin-dashboard?mode=yearly-report&year=${year}`,{headers:{'x-admin-key':savedAdminKey},cache:'no-store'});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||'โหลดรายงานไม่สำเร็จ');if(Number(reportYearSelect.value)!==year)return;reportYearlyData=data;renderYearlyReport();}
   catch(error){reportYearMessage.textContent=`ไม่สามารถโหลดกราฟรายปี: ${error.message}`;for(const id of ['reportYearFinanceChart','reportYearMixChart','reportYearMembersChart'])document.getElementById(id).replaceChildren();}
 }
-reportYearSelect.addEventListener('change',loadYearlyReport);
+function annualFinanceModel(d,year,today){
+ if(!d||!Array.isArray(d.members)||!Array.isArray(d.entries)||!Array.isArray(d.payments)||!Array.isArray(d.categories))throw Error('ข้อมูลการเงินไม่ครบ');
+ const date=v=>{const t=new Date(v||'');return Number.isFinite(t.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(t):'';};
+ const cents=v=>{if(v==null||v===''||!Number.isFinite(Number(v))||Number(v)<0)throw Error('จำนวนเงินไม่ถูกต้อง');return Math.round(Number(v)*100);};
+ const rows=Array.from({length:12},(_,i)=>{const month=`${year}-${String(i+1).padStart(2,'0')}`;return {month,known:month>='2026-12'&&month<=today.slice(0,7),member:0,other:0,expense:0};});
+ const plans=new Map(),cats=new Map(),entries=new Map(d.entries.map(e=>[String(e.id),e])),categories=new Map(d.categories.map(c=>[String(c.id),c.name]));
+ const rowFor=v=>rows.find(r=>r.known&&v.slice(0,7)===r.month&&v<=today);
+ const add=(map,k,n)=>map.set(k,(map.get(k)||0)+n);
+ for(const p of d.members){const dt=date(p.date);if(!dt)throw Error('พบรายการสมาชิกไม่มีวันที่อนุมัติ จึงไม่ยืนยันยอดรายปี');const r=rowFor(dt);if(!r)continue;const n=cents(p.amount);r.member+=n;add(plans,p.plan||'ไม่ระบุ',n);}
+ for(const p of d.payments){const dt=String(p.payment_date||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(dt))throw Error('พบวันที่ชำระไม่ถูกต้อง');const r=rowFor(dt);if(!r)continue;const e=entries.get(String(p.entry_id));if(!e)throw Error('พบการชำระที่ไม่มีรายการบัญชี');if(e.cancelled_at||e.status!=='open')continue;const n=cents(p.amount);if(e.entry_type==='income')r.other+=n;else if(e.entry_type==='expense'){r.expense+=n;add(cats,categories.get(String(e.category_id))||'ไม่ระบุหมวด',n);}else throw Error('ประเภทบัญชีไม่ถูกต้อง');}
+ const known=rows.filter(r=>r.known),income=known.reduce((s,r)=>s+r.member+r.other,0),expense=known.reduce((s,r)=>s+r.expense,0);return {rows,plans:[...plans].sort((a,b)=>b[1]-a[1]),cats:[...cats].sort((a,b)=>b[1]-a[1]),income,expense,count:known.length};
+}
+let annualFinance=null;
+function renderAnnualFinance(){
+ const root=document.getElementById('annualFinanceBody'),btn=document.getElementById('annualFinanceExport');root.replaceChildren();annualFinance=null;btn.disabled=true;
+ try{const year=Number(reportYearSelect.value),today=financeLocalDate(),m=annualFinanceModel(financeBalanceSource&&{...financeBalanceSource,categories:financeData.categories},year,today);annualFinance={...m,year,today};btn.disabled=!m.count;
+ const el=(tag,parent,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;parent.append(x);return x;};const fmt=n=>reportAmount(n/100);
+ const stats=el('div',root,undefined,'report-stats');for(const [label,n] of [['รายรับจริง',m.income],['รายจ่ายจริง',m.expense],['รายรับหักรายจ่าย',m.income-m.expense],['รายรับเฉลี่ยต่อเดือน',m.count?m.income/m.count:null]]){const a=el('article',stats);el('span',a,label);el('strong',a,m.count&&n!==null?fmt(n):'—');}
+ el('p',root,`ข้อมูล ${m.count} เดือน · เดือนปัจจุบันถึง ${today} · ค่าเฉลี่ยรวมเดือนปัจจุบันที่ยังไม่สิ้นเดือน`,'finance-muted');
+ const charts=el('div',root,undefined,'report-chart-grid');for(const [label,items] of [['รายรับสมาชิกตามแพ็กเกจ',m.plans],['รายจ่ายจริงตามหมวดหมู่',m.cats]]){const panel=el('div',charts);el('h3',panel,label);if(!items.length)el('p',panel,'ไม่มีรายการ');const max=Math.max(1,...items.map(x=>x[1]));for(const [k,n] of items){el('div',panel,`${k} · ${fmt(n)} บาท`);const track=el('div',panel);track.style.cssText='height:12px;background:#e5e7eb;border-radius:4px;margin:5px 0 12px';const bar=el('div',track);bar.style.cssText=`height:100%;width:${n/max*100}%;background:#2865b4;border-radius:4px`;}}
+ const wrap=el('div',root,undefined,'finance-table-wrap'),table=el('table',wrap,undefined,'finance-table'),head=table.createTHead().insertRow();for(const h of ['เดือน','ค่าสมาชิก','รายรับอื่น','รายรับรวม','รายจ่ายจริง','ผลต่าง','รายละเอียด'])el('th',head,h);const body=table.createTBody();for(const r of m.rows){const tr=body.insertRow();el('td',tr,r.month);for(const n of [r.member,r.other,r.member+r.other,r.expense,r.member+r.other-r.expense])el('td',tr,r.known?fmt(n):'—');const td=el('td',tr);if(r.known){const b=el('button',td,'ดูเดือน');b.type='button';b.onclick=()=>{reportMonthInput.value=r.month;renderOwnerReports();document.getElementById('reportFinanceRows').scrollIntoView({behavior:'smooth',block:'center'});};}else td.textContent=r.month==='2026-11'?'เดือนทดลอง':'ไม่มีข้อมูล';}
+ }catch(e){root.textContent=e.message;}
+}
+async function exportAnnualFinance(){const btn=document.getElementById('annualFinanceExport'),status=document.getElementById('annualFinanceStatus'),m=annualFinance;if(!m||!m.count)return;btn.disabled=true;try{if(!window.ExcelJS)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=resolve;s.onerror=()=>reject(Error('โหลด Excel ไม่สำเร็จ'));document.head.append(s);});const wb=new window.ExcelJS.Workbook();const sheet=(name,headers,rows)=>{const ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:3,showGridLines:false}]});ws.mergeCells(1,1,1,headers.length);ws.getCell('A1').value=`GAMBIT JIU-JITSU | ${name} | ${m.year+543}`;ws.addRow([`ถึง ${m.today} | ไม่รวมเดือนทดลองและการโอนภายใน`]);ws.addRow(headers);rows.forEach(r=>ws.addRow(r));ws.columns.forEach((c,i)=>{c.width=i===0?35:23;});ws.eachRow((r,i)=>{r.height=25;r.eachCell({includeEmpty:true},c=>{c.font={name:'Tahoma',bold:i<=3,color:{argb:i<=3?'FFFFFFFF':'FF17212B'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:i<=3?'FF18232F':i%2?'FFF1F5F9':'FFFFFFFF'}};if(typeof c.value==='number')c.numFmt='#,##0.00';});});ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,paperSize:9};};sheet('สรุปรายปี',['รายการ','บาท'],[['รายรับจริง',m.income/100],['รายจ่ายจริง',m.expense/100],['ผลต่าง',(m.income-m.expense)/100],['เฉลี่ยต่อเดือน',m.income/m.count/100],['หมายเหตุ','อ้างอิงสถานะปัจจุบัน ไม่ใช่ snapshot']]);sheet('รายเดือน',['เดือน','ค่าสมาชิก','รายรับอื่น','รายรับรวม','รายจ่ายจริง','ผลต่าง'],m.rows.map(r=>[r.month,...[r.member,r.other,r.member+r.other,r.expense,r.member+r.other-r.expense].map(n=>r.known?n/100:'ไม่มีข้อมูล')]));sheet('แพ็กเกจ',['แพ็กเกจ','บาท'],m.plans.map(([k,n])=>[k,n/100]));sheet('หมวดรายจ่าย',['หมวด','บาท'],m.cats.map(([k,n])=>[k,n/100]));const url=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download=`GAMBIT_Annual_${m.year}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent='สร้างไฟล์แล้ว';}catch(e){status.textContent=e.message;}finally{btn.disabled=!annualFinance?.count;}}
+document.getElementById('annualFinanceExport').addEventListener('click',exportAnnualFinance);
+
+reportYearSelect.addEventListener('change',()=>{renderAnnualFinance();loadYearlyReport();});
 
 // Read-only reports. Membership revenue is only complete for the current month.
 let reportOwnerSnapshot = null;
