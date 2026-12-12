@@ -987,9 +987,9 @@ if (url.searchParams.get("mode") === "yearly-report") {
   }
   let attendanceCounts = null;
   try {
-    const liveStart = year === 2026 ? '2026-12-01' : `${year}-01-01`;
+    const liveStart = `${year}-01-01`;
     const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const rows = year < 2026 || liveStart > today ? [] : await allRows(`attendance?select=id,member_id,session_id,class_sessions!inner(session_date,status)&class_sessions.session_date=gte.${liveStart}&class_sessions.session_date=lt.${year+1}-01-01&class_sessions.session_date=lte.${today}&class_sessions.status=neq.cancelled&order=id.asc`);
+    const rows = liveStart > today ? [] : await allRows(`attendance?select=id,member_id,session_id,class_sessions!inner(session_date,status)&class_sessions.session_date=gte.${liveStart}&class_sessions.session_date=lt.${year+1}-01-01&class_sessions.session_date=lte.${today}&class_sessions.status=neq.cancelled&order=id.asc`);
     const counts = new Map(), seen = new Set();
     for (const r of rows) {
       if (r.member_id == null || r.session_id == null) continue;
