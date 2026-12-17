@@ -1,5 +1,17 @@
+import { pushMemberCard, pushLineMessage } from "./lib/line.js";
 import { activeCoach, issueCoachSession, passwordHash, newSalt } from "./lib/coach-auth.js";
 import { supabase } from "./lib/supabase.js";
+
+// Legacy timestamps only suppress reminders belonging to the current cycle.
+function notifiedInCycle(member, column) {
+  const value = member[column];
+  if (!value) return false;
+  if (!member.membership_start_date) return true; // ambiguous legacy data: do not resend
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return true;
+  const local = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+  return local >= member.membership_start_date;
+}
 
 function getBangkokDateString() {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -391,6 +403,24 @@ requestedData.scheduled_start_time =
   }
 
 
+  if (request.method === "GET" && view === "teaching-log") {
+    if (!isOwner) return json({success:false,error:"Owner only"},403);
+    const id=Number(url.searchParams.get("session_id"));
+    if(!Number.isSafeInteger(id)||id<1)return json({success:false,error:"Invalid session"},400);
+    const r=await supabase.request(`gym_coach_class_checkins?class_session_id=eq.${id}&select=coach_id,teaching_content,checked_in_at&order=checked_in_at.asc`);
+    if(!r.ok)return json({success:false,error:"โหลดเนื้อหาการสอนไม่สำเร็จ"},500);
+    const names=new Map((await coachRows("select=id,display_name")).map(c=>[String(c.id),c.display_name]));
+    return json({success:true,records:(await r.json()).map(x=>({...x,coach_name:names.get(String(x.coach_id))||"Coach #"+x.coach_id}))});
+  }
+  if(request.method === "POST" && view === "teaching-log") {
+    if(!coach||isOwner)return json({success:false,error:"Coach only"},403);
+    const b=await request.json(),id=Number(b.checkin_id),content=typeof b.teaching_content==="string"?b.teaching_content.trim():"";
+    if(!Number.isSafeInteger(id)||id<1||!content||content.length>2000)return json({success:false,error:"กรุณาระบุเนื้อหา 1–2000 ตัวอักษร"},400);
+    const r=await supabase.request(`gym_coach_class_checkins?id=eq.${id}&coach_id=eq.${coach.id}&select=id`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({teaching_content:content})});
+    if(!r.ok)return json({success:false,error:"บันทึกไม่สำเร็จ"},500);
+    if(!(await r.json()).length)return json({success:false,error:"ไม่พบรายการของคุณ"},404);
+    return json({success:true});
+  }
   if (request.method === "GET" && view === "monthly") {
     if (!isOwner) return json({ success: false, error: "Owner only" }, 403);
     const month = url.searchParams.get("month");
@@ -425,6 +455,8 @@ requestedData.scheduled_start_time =
   if (body?.action !== "checkin") return json({ success: false, error: "รองรับเฉพาะการเช็กอินรายคลาส" }, 400);
   if (body.kind !== "regular" && body.kind !== "private") return json({ success: false, error: "Invalid class kind" }, 400);
 
+  const teachingContent = typeof body.teaching_content === "string" ? body.teaching_content.trim() : "";
+  if (!teachingContent || teachingContent.length > 2000) return json({success:false,error:"กรุณากรอกเนื้อหาการสอน 1–2000 ตัวอักษร"},400);
   const kind = body.kind;
   let name, startTime = null, sessionId = null, branchId = null;
   if (kind === "regular") {
@@ -460,7 +492,7 @@ requestedData.scheduled_start_time =
   if (!branchResponse.ok) return json({ success: false, error: "ตรวจสอบสาขาไม่สำเร็จ" }, 500);
   if (!(await branchResponse.json()).length) return json({ success: false, error: "สาขานี้ไม่ได้เปิดใช้งาน" }, 403);
 
-  const data = { coach_id: coach.id, branch_id: branchId, work_date: date, kind, class_session_id: sessionId, class_name: name, scheduled_start_time: startTime, checked_in_at: new Date().toISOString() };
+  const data = { teaching_content: teachingContent, coach_id: coach.id, branch_id: branchId, work_date: date, kind, class_session_id: sessionId, class_name: name, scheduled_start_time: startTime, checked_in_at: new Date().toISOString() };
   const r = await supabase.request("gym_coach_class_checkins?select=id,checked_in_at,branch_id", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(data) });
   if (!r.ok) {
     const detail = await r.text();
@@ -491,14 +523,136 @@ if (!["GET", "POST"].includes(request.method)) {
       const adminKey = request.headers.get("x-admin-key");
 
 const isOwner = Boolean(process.env.OWNER_KEY) && adminKey === process.env.OWNER_KEY;
-const isCoach = !isOwner && Boolean(await activeCoach(request));
+const authenticatedCoach = isOwner ? null : await activeCoach(request);
+const isCoach = Boolean(authenticatedCoach);
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      if (requestUrl.searchParams.get('mode') === 'membership-notifications') {
+        if (!isOwner) return json({success:false,error:'Owner only'},403);
+        if (request.method === 'POST') {
+          const body = await request.json().catch(()=>null);
+          const id = String(body?.id || '');
+          if (!/^[1-9]\d*$/.test(id)) return json({success:false,error:'Invalid ID'},400);
+          const db = async (path, method='GET', payload) => {
+            const r=await supabase.request(path,{method,headers:{Prefer:'return=representation'},...(payload===undefined?{}:{body:JSON.stringify(payload)})});
+            if(!r.ok) throw Error('Database error ('+r.status+')'); return r.json();
+          };
+          const path='membership_notification_logs?id=eq.'+id;
+          const l=(await db(path))[0];
+          if(!l || l.notification_type!=='expired' || !['failed','pending'].includes(l.status)) return json({success:false,error:'รายการนี้ไม่สามารถส่งซ้ำได้'},409);
+          const memberPath='members?id=eq.'+encodeURIComponent(l.member_id);
+          const eligible=m=>m && !notifiedInCycle(m,'expiry_expired_notified_at') && m.membership_expiry_date && [m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':')===l.notification_key && (m.membership_expiry_date<=getBangkokDateString() || ((String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0));
+          let m=(await db(memberPath))[0];
+          if(!eligible(m)) return json({success:false,error:'สมาชิกต่ออายุแล้วหรือสถานะเปลี่ยนไป'},409);
+          if(!m.line_user_id) return json({success:false,error:'ไม่พบ LINE ของสมาชิก'},409);
+          const claimed=await db(path+'&status=eq.'+l.status,'PATCH',{status:'sending',attempt_count:l.attempt_count+1,updated_at:new Date().toISOString(),error_message:null});
+          if(!claimed.length) return json({success:false,error:'รายการกำลังถูกดำเนินการ'},409);
+          m=(await db(memberPath))[0];
+          if(!eligible(m)){await db(path,'PATCH',{status:'skipped',updated_at:new Date().toISOString()});return json({success:false,error:'สถานะสมาชิกเปลี่ยนไป'},409);}
+          const en=l.language==='en', name=m.nickname||m.full_name||'สมาชิก';
+          const used=m.membership_expiry_date>getBangkokDateString();
+          const reason=used?(en?'Your package sessions have been used up.':'แพ็กเกจของคุณใช้ครบจำนวนครั้งแล้ว'):(en?'Your membership has expired.':'สมาชิกของคุณหมดอายุแล้ว');
+          try {await pushLineMessage(m.line_user_id,`🥋 GAMBIT JIUJITSU\n\n${en?'Hello':'สวัสดีคุณ'} ${name}\n${reason}\n${en?'Expiry date':'วันที่หมดอายุ'}: ${m.membership_expiry_date}\n\n${en?'You can renew through our membership system.':'สามารถต่ออายุสมาชิกผ่านระบบได้ครับ'}`);} catch(e){
+            await db(path,'PATCH',{status:'failed',error_message:String(e.message||e).slice(0,500),updated_at:new Date().toISOString()});return json({success:false,error:'ส่ง LINE ไม่สำเร็จ'},502);
+          }
+          await db(path,'PATCH',{status:'sent',sent_at:new Date().toISOString(),updated_at:new Date().toISOString(),error_message:null});
+          await db(memberPath+'&membership_plan=eq.'+encodeURIComponent(m.membership_plan)+'&membership_start_date='+ (m.membership_start_date?'eq.'+encodeURIComponent(m.membership_start_date):'is.null')+'&membership_expiry_date=eq.'+encodeURIComponent(m.membership_expiry_date),'PATCH',{expiry_expired_notified_at:new Date().toISOString()});
+          return json({success:true});
+        }
+        const month = requestUrl.searchParams.get('month') || getBangkokDateString().slice(0,7);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0,4)) < 2000 || Number(month.slice(0,4)) > 2099) return json({success:false,error:'Invalid month'},400);
+        const start = month+'-01';
+        const next = new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),1)).toISOString().slice(0,10);
+        const range = 'created_at=gte.'+encodeURIComponent(start+'T00:00:00+07:00')+'&created_at=lt.'+encodeURIComponent(next+'T00:00:00+07:00');
+        const read = async path => {const r=await supabase.request(path);if(!r.ok){const detail=await r.json().catch(()=>({}));const code=String(detail.code||'').replace(/[^a-zA-Z0-9_]/g,'').slice(0,40);throw Error('โหลดประวัติแจ้งเตือนไม่สำเร็จ: '+path.split('?')[0]+' ('+r.status+(code?' / '+code:'')+')');}return r.json();};
+        const all = async path => {const rows=[];for(let offset=0;;offset+=500){const batch=await read(path+'&limit=500&offset='+offset);rows.push(...batch);if(batch.length<500)return rows;}};
+        const fields='id,member_id,member_nickname,membership_plan,expiry_date,notification_type,notification_key,status,attempt_count,error_message,created_at,updated_at,sent_at';
+        const [runs,logs,failed] = await Promise.all([
+          read('membership_notification_runs?select=*&order=started_at.desc,id.desc&limit=1'),
+          all('membership_notification_logs?select='+fields+'&'+range+'&order=created_at.desc,id.desc'),
+          all('membership_notification_logs?select='+fields+'&notification_type=eq.expired&status=in.(failed,sending,pending)&order=created_at.desc,id.desc')
+        ]);
+        const current=[];
+        const ids=[...new Set(failed.map(x=>String(x.member_id)))].filter(x=>/^\d+$/.test(x));
+        for(let i=0;i<ids.length;i+=100){current.push(...await read('members?select=id,nickname,full_name,membership_plan,membership_start_date,membership_expiry_date,remaining_sessions,expiry_expired_notified_at&id=in.('+ids.slice(i,i+100).join(',')+')'));}
+        const members=new Map(current.map(m=>[String(m.id),m]));
+        const today=getBangkokDateString();
+        const actionable=failed.filter(l=>{const m=members.get(String(l.member_id));if(!m||notifiedInCycle(m,'expiry_expired_notified_at')||!m.membership_expiry_date)return false;const key=[m.id,m.membership_plan,m.membership_start_date,m.membership_expiry_date,'expired'].join(':');const used=(String(m.membership_plan).startsWith('class_pass_')||m.membership_plan==='private_session')&&m.remaining_sessions!=null&&Number(m.remaining_sessions)<=0;return key===l.notification_key&&(m.membership_expiry_date<=today||used);}).map(l=>({...l,member_nickname:members.get(String(l.member_id)).nickname||members.get(String(l.member_id)).full_name||l.member_nickname}));
+        return json({success:true,latestRun:runs[0]||null,logs,actionable,today});
+      }
+
+      if(requestUrl.searchParams.get('mode')==='private-live-quote'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||'');
+        if(!/^[1-9]\d{0,17}$/.test(id))return json({error:'Invalid ID'},400);
+        const get=async path=>{const r=await supabase.request(path);if(!r.ok)throw Error('Database lookup failed');return (await r.json())[0];};
+        const path='gym_private_requests?id=eq.'+id+'&status=eq.pending';
+        let q=await get(path+'&select=*');if(!q)return json({error:'ไม่พบคำขอ'},404);
+        const member=await get('members?id=eq.'+q.member_id+'&select=line_user_id,membership_expiry_date');
+        if(!/^U[a-f0-9]{32}$/i.test(member?.line_user_id||''))return json({error:'ไม่พบบัญชี LINE สมาชิก'},409);
+        const token=process.env.LINE_CHANNEL_ACCESS_TOKEN;if(!token)return json({error:'LINE token missing'},503);
+        if(!q.quote_retry){
+          const amount=Number(b.amount),start=String(b.start||''),end=String(b.end||''),sessions=q.membership_plan==='private_session'?Number(b.sessions):null,method=b.method,terms=String(b.terms||'');
+          const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+          if(!Number.isFinite(amount)||amount<=0||amount>99999999||Math.abs(amount*100-Math.round(amount*100))>0.00001||!validDate(start)||!validDate(end)||end<start||start<getBangkokDateString()||(member.membership_expiry_date&&start<=String(member.membership_expiry_date).slice(0,10))||(sessions!==null&&(!Number.isSafeInteger(sessions)||sessions<1||sessions>10000))||!['cash','transfer'].includes(method)||terms.length>1000)return json({error:'ตรวจสอบราคา จำนวนครั้ง และวันที่ (ต้องไม่ซ้อนแพ็กเกจเดิม)'},400);
+          const r=await supabase.request(path+'&quote_retry=is.null',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({quote_amount:amount,quote_start:start,quote_end:end,quote_sessions:sessions,quote_method:method,quote_terms:terms,quote_retry:crypto.randomUUID()})});
+          if(!r.ok)return json({error:'บันทึกยอดไม่สำเร็จ'},502);q=(await r.json())[0];if(!q)return json({error:'มีการบันทึกแล้ว กรุณารีเฟรช'},409);
+        }
+        const plan=q.membership_plan==='private_session'?'Private รายครั้ง':'Private รายเดือน';
+        const payUrl='https://liff.line.me/2010879060-PKqAwFmt?privatePay='+encodeURIComponent(id);
+        const lineText=(text,size='sm',color='#18181B',weight='regular')=>({type:'text',text:String(text),size,color,weight,wrap:true});
+        const lineRow=(label,value)=>({type:'box',layout:'horizontal',spacing:'sm',contents:[{...lineText(label,'xs','#71717A'),flex:4},{...lineText(value),flex:6,align:'end'}]});
+        const message={type:'flex',altText:'GAMBIT JIUJITSU แจ้งยอด '+plan+' '+Number(q.quote_amount).toLocaleString('th-TH')+' บาท',contents:{type:'bubble',size:'mega',header:{type:'box',layout:'vertical',backgroundColor:'#18181B',paddingAll:'20px',spacing:'sm',contents:[lineText('GAMBIT JIUJITSU','sm','#FFFFFF','bold'),lineText('แจ้งยอดต่ออายุสมาชิก','xs','#D4D4D8'),lineText(Number(q.quote_amount).toLocaleString('th-TH',{minimumFractionDigits:2})+' บาท','xxl','#FFFFFF','bold')]},body:{type:'box',layout:'vertical',spacing:'md',contents:[lineText(plan,'lg','#18181B','bold'),lineRow('จำนวนครั้ง',q.quote_sessions??'ไม่จำกัด'),lineRow('วันเริ่มต้น',q.quote_start),lineRow('วันหมดอายุ',q.quote_end),lineRow('วิธีชำระ',q.quote_method==='cash'?'เงินสด':'เงินโอน'),...(q.quote_terms?[{type:'separator'},lineText(q.quote_terms,'xs','#52525B')]:[])]},footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#18181B',action:{type:'uri',label:'ชำระเงิน / แนบหลักฐาน',uri:payUrl}},lineText('ตรวจสอบยอดก่อนชำระเงิน','xs','#71717A')]}}};
+        if(q.payment_submitted_at)return json({error:'สมาชิกส่งหลักฐานแล้ว'},409);
+        const retry=q.quote_sent_at?crypto.randomUUID():q.quote_retry;
+        const result=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Line-Retry-Key':retry},body:JSON.stringify({to:member.line_user_id,messages:[message]})});
+        if(!result.ok&&!(result.status===409&&result.headers.get('x-line-accepted-request-id')))return json({error:'บันทึกยอดแล้ว แต่ LINE ส่งไม่สำเร็จ ('+result.status+') กรุณารีเฟรชและส่งซ้ำ'},502);
+        const saved=await supabase.request(path,{method:'PATCH',body:JSON.stringify({quote_sent_at:new Date().toISOString()})});
+        if(!saved.ok)return json({error:'LINE รับข้อความแล้ว แต่บันทึกสถานะไม่สำเร็จ'},502);
+        return json({success:true});
+      }
+      if(requestUrl.searchParams.get('mode')==='private-live-approve'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||'');
+        if(!/^[1-9]\d{0,17}$/.test(id)||!Number.isFinite(Date.parse(b.submitted))||b.confirmed!==true)return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+        const r=await supabase.request('rpc/gym_approve_private_live',{method:'POST',body:JSON.stringify({p_id:id,p_submitted:b.submitted})});
+        const d=await r.json();if(!r.ok)return json({error:d.message||'อนุมัติไม่สำเร็จ'},409);
+        let notified=false;
+        try{const mr=await supabase.request('members?id=eq.'+d.member_id+'&select=*');if(!mr.ok)throw Error('member lookup');const m=(await mr.json())[0];const message=await pushMemberCard(m.line_user_id,m,'ต่ออายุสมาชิกสำเร็จ',{preview:true});const lr=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+process.env.LINE_CHANNEL_ACCESS_TOKEN,'Content-Type':'application/json','X-Line-Retry-Key':d.retry},body:JSON.stringify({to:m.line_user_id,messages:[message]})});notified=lr.ok||(lr.status===409&&!!lr.headers.get('x-line-accepted-request-id'));}catch(e){console.error('Private card delivery failed',e.message);}
+        return json({success:true,notified});
+      }
+      if(requestUrl.searchParams.get('mode')==='regular-renewal-reject'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||''),reason=typeof b.reason==='string'?b.reason.trim():'';
+        if(!/^[1-9]\d{0,17}$/.test(id)||!reason||reason.length>500||b.confirmed!==true)return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+        const r=await supabase.request(`membership_transactions?id=eq.${id}&transaction_type=eq.renewal&payment_status=eq.pending`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_status:'rejected',rejected_at:new Date().toISOString(),rejection_reason:reason})});
+        if(!r.ok)return json({error:'ปฏิเสธไม่สำเร็จ กรุณาตรวจสอบ SQL'},502);
+        const [t]=await r.json();if(!t)return json({error:'รายการถูกจัดการแล้ว กรุณารีเฟรช'},409);
+        let notified=false;try{await pushLineMessage(t.line_user_id,`GAMBIT JIUJITSU\nคำขอต่ออายุถูกยกเลิก\nเหตุผล: ${reason}\nสามารถส่งคำขอใหม่ได้`);notified=true;}catch(e){console.error('Renewal rejection LINE failed');}
+        return json({success:true,notified});
+      }
+      if(requestUrl.searchParams.get('mode')==='private-live-reject'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||''),reason=String(b.reason||'').trim(),submitted=String(b.submitted||'');
+        if(!/^[1-9]\d{0,17}$/.test(id)||!reason||reason.length>500||!Number.isFinite(Date.parse(submitted)))return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+        const r=await supabase.request('gym_private_requests?id=eq.'+id+'&status=eq.pending&payment_submitted_at=eq.'+encodeURIComponent(submitted),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_submitted_at:null,payment_rejection_reason:reason})});
+        if(!r.ok)return json({error:'บันทึกไม่สำเร็จ'},502);
+        if(!(await r.json()).length)return json({error:'รายการเปลี่ยนแล้ว กรุณารีเฟรช'},409);
+        return json({success:true});
+      }
+      if(requestUrl.searchParams.get('mode')==='private-live-slip'){
+        if(!isOwner)return json({error:'Owner only'},403);const id=requestUrl.searchParams.get('id')||'';if(!/^[1-9]\d{0,17}$/.test(id))return json({error:'Invalid ID'},400);
+        const r=await supabase.request('gym_private_requests?id=eq.'+id+'&select=payment_slip');if(!r.ok)return json({error:'Lookup failed'},502);return json({slip:(await r.json())[0]?.payment_slip||null});
+      }
       if(requestUrl.searchParams.get('mode')==='private-requests'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='GET')return json({error:'Method not allowed'},405);
-        const r=await supabase.request('gym_private_requests?select=*&order=created_at.desc&limit=100');
+        const r=await supabase.request('gym_private_requests?select=id,member_id,member_name,membership_plan,note,status,created_at,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,quote_retry,quote_sent_at,payment_submitted_at,payment_rejection_reason&order=created_at.desc&limit=100');
         if(!r.ok)return json({error:'โหลดคำขอ Private ไม่สำเร็จ'},502);
         return json({rows:await r.json()});
       }
@@ -546,8 +700,8 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
             const slips=await get(`${table}?select=${key},amount,submitted_at,review_status,review_reason&order=submitted_at.desc&limit=100`);
             for(const slip of slips){const id=String(slip[key]);if(!/^\d+$/.test(id))continue;
               const [q]=await get(`${qt}?${key}=eq.${id}&select=*`);
-              const [r]=await get(source==="private"?`gym_renewal_request_test?id=eq.${id}&select=member_name,membership_plan`:`membership_transactions?id=eq.${id}&select=membership_plan,members(display_name,nickname)`);
-              rows.push({...slip,id,source,quote:q||null,name:r?.member_name||r?.members?.display_name||r?.members?.nickname||"สมาชิก",plan:r?.membership_plan||q?.package_type});
+              const [r]=await get(source==="private"?`gym_renewal_request_test?id=eq.${id}&select=member_name,membership_plan`:`membership_transactions?id=eq.${id}&select=membership_plan,members(display_name,nickname,full_name)`);
+              rows.push({...slip,id,source,quote:q||null,name:r?.member_name||r?.members?.nickname?.trim()||r?.members?.full_name?.trim()||"สมาชิก",plan:r?.membership_plan||q?.package_type});
             }
           }return json({rows});
         }
@@ -639,12 +793,83 @@ const isCoach = !isOwner && Boolean(await activeCoach(request));
         if (!member) return json({success:false,error:"Member not found"},404);
         return json({success:true,transaction:t,member,packages:await pr.json()});
       }
+      if (requestUrl.searchParams.get('mode') === 'my-coach-payroll') {
+        if (!isCoach) return json({success:false,error:'Coach only'},403);
+        if (request.method !== 'GET') return json({success:false,error:'Read only'},405);
+        const coach=authenticatedCoach, id=String(coach?.id||''), month=requestUrl.searchParams.get('month')||'';
+        if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:'Coach only'},403);
+        if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return json({success:false,error:'เดือนที่เลือกไม่ถูกต้อง'},400);
+        const year=month.slice(0,4), annual=requestUrl.searchParams.get('annual')==='1';
+        const filter=annual?`coach_payroll_month=gte.${year}-01-01&coach_payroll_month=lte.${year}-12-31`:`coach_payroll_month=eq.${month}-01`;
+        const er=await supabase.request(`finance_entries?coach_payroll_coach_id=eq.${id}&${filter}&entry_type=eq.expense&status=eq.open&cancelled_at=is.null&select=id,total_amount,notes,coach_payroll_month,entry_date`);
+        if(!er.ok)return json({success:false,error:'โหลดค่าตอบแทนไม่สำเร็จ'},502);
+        const entries=await er.json(), history=[];
+        for(const entry of entries){
+          const pr=await supabase.request(`finance_payments?entry_id=eq.${entry.id}&select=amount,payment_date,payment_method,reference_number&order=payment_date.asc`);
+          if(!pr.ok)return json({success:false,error:'โหลดสถานะชำระไม่สำเร็จ'},502);
+          const payments=await pr.json(),total=Math.round(Number(entry.total_amount)*100),paid=payments.reduce((a,b)=>a+Math.round(Number(b.amount)*100),0);
+          const parts=/^เงินเดือน (\d+(?:\.\d{1,2})?) บาท \| คลาสเสริม (\d+(?:\.\d{1,2})?) บาท(?:\n|$)/.exec(entry.notes||'');
+          const valid=parts && Math.round(Number(parts[1])*100)+Math.round(Number(parts[2])*100)===total;
+          history.push({id:entry.id,month:entry.coach_payroll_month.slice(0,7),entry_date:entry.entry_date,total:total/100,paid:paid/100,balance:Math.max(0,total-paid)/100,salary:valid?Number(parts[1]):null,extra:valid?Number(parts[2]):null,status:paid>=total?'paid':paid>0?'partial':'pending',voucher:total>0&&paid===total,payments});
+        }
+        return json({success:true,payroll:history.find(p=>p.month===month)||null,history});
+      }
+      if (requestUrl.searchParams.get('mode') === 'coach-payroll') {
+        if (!isOwner) return json({success:false,error:'Owner only'},403);
+        const id=requestUrl.searchParams.get('coach_id')||'', month=requestUrl.searchParams.get('month')||'';
+        if(!/^[1-9]\d{0,17}$/.test(id)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return json({success:false,error:'ข้อมูลโค้ชหรือเดือนไม่ถูกต้อง'},400);
+        const [coach]=await coachRows(`id=eq.${id}&select=id,display_name&limit=1`);
+        if(!coach)return json({success:false,error:'ไม่พบโค้ช'},404);
+        const [er,cr]=await Promise.all([supabase.request(`finance_entries?coach_payroll_coach_id=eq.${id}&coach_payroll_month=eq.${month}-01&status=eq.open&cancelled_at=is.null&select=*&limit=1`),supabase.request('finance_categories?type=eq.expense&is_active=eq.true&select=id,name&order=id.asc')]);
+        if(!er.ok||!cr.ok)return json({success:false,error:'โหลดข้อมูลตั้งยอดไม่ได้ กรุณาตรวจสอบ SQL C2.3'},502);
+        const [entry]=await er.json(),categories=await cr.json();
+        if(request.method==='GET'){
+          let paid=0;
+          if(entry){const r=await supabase.request(`finance_payments?entry_id=eq.${entry.id}&select=amount`);if(!r.ok)return json({success:false,error:'โหลดสถานะชำระไม่ได้'},502);paid=(await r.json()).reduce((a,b)=>a+Math.round(Number(b.amount)*100),0)/100;}
+          return json({success:true,entry:entry||null,paid,categories});
+        }
+        if(request.method!=='POST')return json({success:false,error:'Method not allowed'},405);
+        if(entry)return json({success:false,error:'ตั้งยอดเดือนนี้แล้ว กรุณาจัดการที่หน้าการเงิน'},409);
+        const b=await request.json().catch(()=>null), valid=v=>typeof v==='string'&&/^\d{1,9}(\.\d{1,2})?$/.test(v);
+        if(!b||!valid(b.salary)||!valid(b.extra)||typeof b.note!=='string'||b.note.length>500||!categories.some(c=>String(c.id)===String(b.category_id)))return json({success:false,error:'กรุณาตรวจสอบยอดเงินและหมวดรายจ่าย'},400);
+        const total=(Math.round(Number(b.salary)*100)+Math.round(Number(b.extra)*100))/100;
+        if(total<=0)return json({success:false,error:'ยอดรวมต้องมากกว่า 0'},400);
+        const r=await supabase.request('finance_entries',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({entry_type:'expense',category_id:b.category_id,description:`ค่าตอบแทน Coach — ${coach.display_name} (${month})`,counterparty_name:coach.display_name,total_amount:total,entry_date:month+'-01',due_date:null,notes:`เงินเดือน ${b.salary} บาท | คลาสเสริม ${b.extra} บาท\n${b.note}`,status:'open',coach_payroll_coach_id:id,coach_payroll_month:month+'-01'})});
+        if(!r.ok)return json({success:false,error:r.status===409?'มีรายการตั้งยอดแล้ว':'ตั้งยอดไม่สำเร็จ'},r.status===409?409:502);
+        return json({success:true,entry:(await r.json())[0]},201);
+      }
+      if (requestUrl.searchParams.get('mode') === 'coach-compensation') {
+        if (!isOwner) return json({success:false,error:'Owner only'},403);
+        const id=requestUrl.searchParams.get('coach_id')||'';
+        if (!/^[1-9]\d{0,17}$/.test(id)) return json({success:false,error:'กรุณาเลือกโค้ช'},400);
+        const coaches=await coachRows(`id=eq.${id}&select=id&limit=1`);
+        if (!coaches.length) return json({success:false,error:'ไม่พบโค้ช'},404);
+        const cr=await supabase.request('classes?select=id,name&order=id.asc');
+        if(!cr.ok) return json({success:false,error:'โหลดประเภทคลาสไม่สำเร็จ'},502);
+        const classes=await cr.json();
+        if(request.method==='GET') {
+          const r=await supabase.request(`gym_coach_compensation?coach_id=eq.${id}&select=*&order=effective_date.desc`);
+          if(!r.ok) return json({success:false,error:'โหลดค่าตอบแทนไม่สำเร็จ กรุณาตรวจสอบ SQL C1'},502);
+          return json({success:true,classes,history:await r.json()});
+        }
+        if(request.method!=='POST') return json({success:false,error:'Method not allowed'},405);
+        const b=await request.json().catch(()=>null);
+        const money=v=>typeof v==='string'&&/^\d{1,10}(\.\d{1,2})?$/.test(v);
+        const d=b?.effective_date;
+        if(!b||!['salary','class','both'].includes(b.pay_type)||!money(b.salary)||typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d))||new Date(d).toISOString().slice(0,10)!==d||!b.rates||typeof b.rates!=='object'||Array.isArray(b.rates)) return json({success:false,error:'ข้อมูลไม่ถูกต้อง'},400);
+        const ids=new Set(classes.map(c=>String(c.id)));
+        if(Object.entries(b.rates).some(([k,v])=>!ids.has(k)||!money(v))) return json({success:false,error:'อัตราคลาสไม่ถูกต้อง'},400);
+        if(b.pay_type==='class'&&Number(b.salary)!==0||b.pay_type==='salary'&&Object.keys(b.rates).length) return json({success:false,error:'รูปแบบค่าตอบแทนไม่ตรงกับอัตรา'},400);
+        const r=await supabase.request('gym_coach_compensation',{method:'POST',body:JSON.stringify({coach_id:id,effective_date:d,pay_type:b.pay_type,salary:b.salary,rates:b.rates})});
+        if(!r.ok) return json({success:false,error:r.status===409?'มีอัตราสำหรับวันที่นี้แล้ว กรุณาเลือกวันที่เริ่มใหม่':'บันทึกไม่สำเร็จ'},r.status===409?409:502);
+        return json({success:true});
+      }
       if (request.method === "POST" && requestUrl.searchParams.get("mode") === "coach-access") {
         return await handleCoachAccess(request, json, isOwner);
       }
       if (requestUrl.searchParams.get("mode") === "coach-attendance") {
         if (!isOwner && !isCoach) return json({success:false,error:"ไม่มีสิทธิ์"},401);
-        return await handleCoachAttendance(request,json,isOwner,isCoach ? await activeCoach(request) : null);
+        return await handleCoachAttendance(request,json,isOwner,authenticatedCoach);
       }
 
 if (!isCoach && !isOwner) {
@@ -673,6 +898,30 @@ if (url.searchParams.get("mode") !== "finance") {
 }
 
 const body = await request.json();
+
+if (body?.action === "edit_opening_balance") {
+  const valid = v => typeof v === "string" && /^\d{1,12}(\.\d{1,2})?$/.test(v);
+  if (![body.cash,body.bank,body.old_cash,body.old_bank].every(valid) || !Number.isSafeInteger(body.revision) || body.revision < 0 || typeof body.reason !== "string" || !body.reason.trim() || body.reason.length > 1000) return json({success:false,error:"ข้อมูลยอดเงินหรือเหตุผลไม่ถูกต้อง"},400);
+  const r=await supabase.request("rpc/finance_edit_opening_balance",{method:"POST",body:JSON.stringify({p_cash:body.cash,p_bank:body.bank,p_old_cash:body.old_cash,p_old_bank:body.old_bank,p_revision:body.revision,p_reason:body.reason.trim()})});
+  if(!r.ok){const e=await r.json().catch(()=>({}));return json({success:false,error:e.code==='P0001'?e.message:'แก้ไขยอดยกมาไม่สำเร็จ'},400);}
+  return json({success:true});
+}
+
+if (body?.action === "set_opening_balance") {
+  const valid = v => typeof v === "string" && /^\d{1,12}(\.\d{1,2})?$/.test(v);
+  if (!valid(body.cash) || !valid(body.bank)) return json({success:false,error:"กรุณาระบุยอดเงินไม่ติดลบและทศนิยมไม่เกิน 2 ตำแหน่ง"},400);
+  const r = await supabase.request("finance_opening_balance", {method:"POST",body:JSON.stringify({id:1,cash:body.cash,bank:body.bank})});
+  if (!r.ok) return json({success:false,error:r.status===409?"กำหนดยอดยกมาแล้ว กรุณาโหลดข้อมูลใหม่":"บันทึกยอดยกมาไม่สำเร็จ"},r.status===409?409:500);
+  return json({success:true});
+}
+
+if (["edit_entry", "cancel_entry"].includes(body?.action)) {
+  const id = Number(body.entry_id);
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof body.expected_updated_at !== "string" || !body.data || typeof body.data !== "object") return json({success:false,error:"ข้อมูลไม่ถูกต้อง"},400);
+  const r = await supabase.request("rpc/finance_manage_entry", {method:"POST",body:JSON.stringify({p_id:id,p_action:body.action === "edit_entry" ? "edit" : "cancel",p_expected_updated_at:body.expected_updated_at,p_data:body.data})});
+  if (!r.ok) { const err=await r.json().catch(()=>({})); return json({success:false,error:err.code === "P0001" ? err.message : "จัดการรายการไม่สำเร็จ กรุณาตรวจสอบฐานข้อมูล"},400); }
+  return json({success:true});
+}
 
 // Owner-only: record actual cash/bank movement through the database RPC.
 if (body?.action === "record_payment") {
@@ -839,6 +1088,22 @@ if (url.searchParams.get("mode") === "yearly-report") {
     }
     throw new Error("ข้อมูลรายงานมากเกินขีดจำกัด กรุณาติดต่อผู้ดูแลระบบ");
   }
+  let attendanceCounts = null;
+  try {
+    const liveStart = `${year}-01-01`;
+    const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const rows = liveStart > today ? [] : await allRows(`attendance?select=id,member_id,session_id,class_sessions!inner(session_date,status)&class_sessions.session_date=gte.${liveStart}&class_sessions.session_date=lt.${year+1}-01-01&class_sessions.session_date=lte.${today}&class_sessions.status=neq.cancelled&order=id.asc`);
+    const counts = new Map(), seen = new Set();
+    for (const r of rows) {
+      if (r.member_id == null || r.session_id == null) continue;
+      const key = `${r.member_id}:${r.session_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const id = String(r.member_id);
+      counts.set(id,(counts.get(id)||0)+1);
+    }
+    attendanceCounts = Object.fromEntries(counts);
+  } catch (e) { console.error('Member attendance report failed',e); }
   const [registrations, renewals] = await Promise.all([
     allRows(`member_registration?select=id,payment_amount,approved_at&registration_status=eq.approved&approved_at=gte.${encodeURIComponent(start)}&approved_at=lt.${encodeURIComponent(end)}&order=approved_at.asc,id.asc`),
     allRows(`membership_transactions?select=id,amount,approved_at&transaction_type=eq.renewal&payment_status=eq.paid&approved_at=gte.${encodeURIComponent(start)}&approved_at=lt.${encodeURIComponent(end)}&order=approved_at.asc,id.asc`)
@@ -867,7 +1132,7 @@ if (url.searchParams.get("mode") === "yearly-report") {
     row.renewals += 1;
     row.memberIncome += Number(item.amount || 0);
   }
-  return json({ success: true, year, months: monthRows,
+  return json({ success: true, year, months: monthRows, attendanceCounts,
     note: "Member income is grouped by approval date in Bangkok; November 2026 is a trial month." });
 }
 
@@ -880,29 +1145,40 @@ if (url.searchParams.get("mode") === "finance") {
     "finance_categories",
     "finance_entries",
     "finance_installments",
-    "finance_payments"
+    "finance_payments",
+    "finance_opening_balance"
   ];
 
-  const results = await Promise.all(
-    tables.map(async (table) => {
-      const response = await supabase.request(
-        `${table}?select=*`
-      );
-
-      if (!response.ok) {
-        throw new Error(`โหลด ${table} ไม่สำเร็จ`);
-      }
-
-      return response.json();
-    })
-  );
+  async function financeRows(path) {
+    const rows = [];
+    for (let offset=0; offset<100000; offset+=500) {
+      const response=await supabase.request(`${path}&order=id.asc&limit=500&offset=${offset}`);
+      if (!response.ok) throw new Error("โหลดข้อมูลบัญชีไม่สำเร็จ");
+      const batch=await response.json();
+      if (!Array.isArray(batch)) throw new Error("ข้อมูลบัญชีไม่ถูกต้อง");
+      rows.push(...batch);
+      if(batch.length<500) return rows;
+    }
+    throw new Error("ข้อมูลบัญชีเกินขีดจำกัด");
+  }
+  const results = await Promise.all(tables.map(table=>financeRows(`${table}?select=*`)));
+  let balanceMemberPayments=null;
+  try {
+    const [registrations, renewals]=await Promise.all([
+      financeRows("member_registration?select=id,member_id,nickname,first_name,last_name,membership_plan,payment_amount,payment_method,approved_at&registration_status=eq.approved"),
+      financeRows("membership_transactions?select=id,member_id,membership_plan,amount,payment_method,approved_at,members(nickname,full_name)&transaction_type=eq.renewal&payment_status=eq.paid")
+    ]);
+    balanceMemberPayments=[...registrations.map(r=>({id:`registration-${r.id}`,memberId:r.member_id,name:r.nickname||[r.first_name,r.last_name].filter(Boolean).join(" "),plan:r.membership_plan,amount:r.payment_amount,method:r.payment_method,date:r.approved_at})),...renewals.map(r=>({id:`renewal-${r.id}`,memberId:r.member_id,name:r.members?.nickname||r.members?.full_name||"",plan:r.membership_plan,amount:r.amount,method:r.payment_method,date:r.approved_at}))];
+  } catch(e) { console.error("Balance membership history unavailable",e); }
 
   return json({
     success: true,
     categories: results[0],
     entries: results[1],
     installments: results[2],
-    payments: results[3]
+    payments: results[3],
+    openingBalance: results[4][0] || null,
+    balanceMemberPayments
   });
 }
 if (url.searchParams.get("mode") === "auth") {
@@ -922,7 +1198,7 @@ if (url.searchParams.get("mode") === "auth") {
   beltHistoryResponse
 ] = await Promise.all([
  supabase.request(
-  "members?select=id,display_name,nickname,member_status,member_group,membership_plan,membership_start_date,membership_expiry_date,total_sessions,remaining_sessions,is_guest,created_at"
+  "members?select=id,display_name,nickname,full_name,member_status,member_group,membership_plan,membership_start_date,membership_expiry_date,total_sessions,remaining_sessions,is_guest,created_at"
 ),
 
   supabase.request(
@@ -1082,6 +1358,7 @@ if (isOwner) {
         "payment_method",
         "payment_status",
         "registration_status",
+        "private_request_status","private_request_note","private_quote_amount","private_quote_sessions","private_quote_start","private_quote_end","private_quote_terms","private_quote_sent_at",
         "slip_url",
         "payment_amount",
         "member_id",
@@ -1185,7 +1462,7 @@ const registrationsWithSlips =
         })
         .map((member) => ({
           id: member.id,
-          name: member.display_name,
+          name: member.nickname?.trim() || member.full_name?.trim() || "ไม่ระบุชื่อ",
           expiry_date: member.membership_expiry_date,
           daysLeft: calculateDaysRemaining(
             member.membership_expiry_date,
@@ -1257,7 +1534,7 @@ if (isOwner) {
         "payment_status",
         "slip_url",
         "requested_at",
-        "members(id,display_name,nickname,member_group)"
+        "members(id,display_name,nickname,full_name,member_group)"
       ].join(",") +
       "&order=requested_at.asc"
   );
@@ -1323,8 +1600,8 @@ if (isOwner) {
     // รายรับจากการต่ออายุ
     supabase.request(
   "membership_transactions" +
-    "?payment_status=eq.paid" +
-    "&select=id,member_id,amount,payment_method,approved_at,membership_plan,slip_url,members(display_name,nickname)"
+    "?payment_status=eq.paid&transaction_type=eq.renewal" +
+    "&select=id,member_id,amount,payment_method,approved_at,membership_plan,slip_url,members(display_name,nickname,full_name)"
 ),
     // รายรับจากการสมัครสมาชิกใหม่
    supabase.request(
@@ -1378,8 +1655,7 @@ const allTransactions = [
     memberId:
   item.member_id == null ? null : Number(item.member_id),
     memberName:
-      item.members?.display_name ||
-      item.members?.nickname ||
+      item.members?.nickname?.trim() || item.members?.full_name?.trim() ||
       "สมาชิก",
     membershipPlan:
       item.membership_plan || "-",
@@ -1398,8 +1674,7 @@ const allTransactions = [
     memberId:
     item.member_id == null ? null : Number(item.member_id),
     memberName:
-      item.nickname ||
-      item.line_display_name ||
+      item.nickname?.trim() ||
       [item.first_name, item.last_name]
         .filter(Boolean)
         .join(" ") ||
