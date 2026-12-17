@@ -373,6 +373,7 @@ if (mode === "update_member") {
   });
 }
 if (mode === "approve_renewal") {
+  if (!isOwner) return json({error:"Owner only"},403);
   const renewalId = Number(body.renewalId);
 const membershipStartDate =
   String(
@@ -560,92 +561,10 @@ const todayDate =
 
 const shouldActivateNow =
   membershipStartDate <= todayDate;
-  // อัปเดตสมาชิก
-  
- let updateMemberResponse = null;
-
-if (shouldActivateNow) {
-  updateMemberResponse = await fetch(
-    `${supabaseUrl}/rest/v1/members` +
-      `?id=eq.${renewal.member_id}`,
-    {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({
-        member_status: "active",
-        membership_plan: membershipPlan,
-        membership_start_date:
-  membershipStartDate,
-membership_expiry_date:
-  membershipExpiryDate,
-       total_sessions: isSessionBased
-  ? totalSessions
-  : null,
-
-remaining_sessions: isSessionBased
-  ? remainingSessions
-  : null
-      })
-    }
-  );
-
-  if (!updateMemberResponse.ok) {
-    const details =
-      await updateMemberResponse.text();
-
-    return json(
-      {
-        error:
-          "อัปเดตข้อมูลสมาชิกไม่สำเร็จ",
-        details
-      },
-      500
-    );
-  }
-  }
-
-  // ปิดคำขอต่ออายุ
-  const approveResponse = await fetch(
-    `${supabaseUrl}/rest/v1/membership_transactions` +
-      `?id=eq.${renewalId}`,
-    {
-      method: "PATCH",
-      headers,
- body: JSON.stringify({
-  payment_status: "paid",
-
-  membership_start_date:
-    membershipStartDate,
-
-  membership_expiry_date:
-    membershipExpiryDate,
-
-  activated_at:
-    shouldActivateNow
-      ? new Date().toISOString()
-      : null,
-
-  approved_at:
-    new Date().toISOString(),
-
-  approved_by: "owner"
-})
-    }
-  );
-
-  if (!approveResponse.ok) {
-    const details =
-      await approveResponse.text();
-
-    return json(
-      {
-        error:
-          "ต่ออายุสมาชิกสำเร็จ แต่เปลี่ยนสถานะรายการไม่สำเร็จ",
-        details
-      },
-      500
-    );
-  }
+  const approveResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/gym_finalize_regular_renewal`, {method:'POST',headers,body:JSON.stringify({p_id:renewalId,p_start:membershipStartDate,p_end:membershipExpiryDate,p_activate:shouldActivateNow,p_plan:membershipPlan,p_total:isSessionBased?totalSessions:null,p_remaining:isSessionBased?remainingSessions:null})});
+  if (!approveResponse.ok) return json({error:'อนุมัติไม่สำเร็จ รายการอาจถูกจัดการแล้ว กรุณารีเฟรช'},409);
+  const updatedMember = await approveResponse.json();
+  const updateMemberResponse = shouldActivateNow ? {json:async()=>[updatedMember]} : null;
 // ส่ง LINE หลังอนุมัติสำเร็จ
 try {
   if (shouldActivateNow && updateMemberResponse) {
