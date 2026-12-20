@@ -1856,6 +1856,7 @@ if (!data.pendingRenewals?.length) {
     >
       อนุมัติ
     </button>
+    <button type="button" class="reject-renewal-button" style="background:white;color:#991b1b;border:1px solid #991b1b;border-radius:8px;padding:10px 16px;margin-left:8px" data-renewal-id="${renewal.id}">ปฏิเสธ</button>
     </details>
   </article>
         `;
@@ -2316,6 +2317,14 @@ document
     if (!registrationBusy) registrationDetail.style.display = "none";
   };
 }
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('.reject-renewal-button');if(!button)return;
+ const reason=window.prompt('ระบุเหตุผลการปฏิเสธ (ไม่เกิน 500 ตัวอักษร)');if(reason===null)return;
+ if(!reason.trim()||reason.trim().length>500){alert('กรุณาระบุเหตุผลไม่เกิน 500 ตัวอักษร');return;}
+ if(!confirm('ยืนยันยกเลิกคำขอ เฉพาะกรณียังไม่ได้รับเงินจริง?'))return;
+ const buttons=button.closest('article').querySelectorAll('.approve-renewal-button,.reject-renewal-button');buttons.forEach(b=>b.disabled=true);
+ try{const r=await fetch('/api/admin-dashboard?mode=regular-renewal-reject',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':sessionStorage.getItem('gambitAdminKey')},body:JSON.stringify({id:button.dataset.renewalId,reason:reason.trim(),confirmed:true})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'ปฏิเสธไม่สำเร็จ');alert(d.notified?'ยกเลิกคำขอและแจ้ง LINE แล้ว':'ยกเลิกคำขอแล้ว แต่แจ้ง LINE ไม่สำเร็จ กรุณาแจ้งสมาชิกเอง');await loadOwnerDashboard();}catch(e){alert(e.message);}finally{buttons.forEach(b=>b.disabled=false);}
+});
    document.addEventListener(
   "click",
   async (event) => {
@@ -2374,6 +2383,7 @@ if (
 
     try {
       button.disabled = true;
+      const reject=button.closest("article").querySelector(".reject-renewal-button");if(reject)reject.disabled=true;
       button.textContent =
         "กำลังอนุมัติ...";
 
@@ -2431,6 +2441,7 @@ if (
 
       button.disabled = false;
       button.textContent = "อนุมัติ";
+      const reject=button.closest("article").querySelector(".reject-renewal-button");if(reject)reject.disabled=false;
     }
   }
 );
