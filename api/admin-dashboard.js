@@ -624,6 +624,17 @@ const isCoach = Boolean(authenticatedCoach);
         try{const mr=await supabase.request('members?id=eq.'+d.member_id+'&select=*');if(!mr.ok)throw Error('member lookup');const m=(await mr.json())[0];const message=await pushMemberCard(m.line_user_id,m,'ต่ออายุสมาชิกสำเร็จ',{preview:true});const lr=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+process.env.LINE_CHANNEL_ACCESS_TOKEN,'Content-Type':'application/json','X-Line-Retry-Key':d.retry},body:JSON.stringify({to:m.line_user_id,messages:[message]})});notified=lr.ok||(lr.status===409&&!!lr.headers.get('x-line-accepted-request-id'));}catch(e){console.error('Private card delivery failed',e.message);}
         return json({success:true,notified});
       }
+      if(requestUrl.searchParams.get('mode')==='regular-renewal-reject'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json(),id=String(b.id||''),reason=typeof b.reason==='string'?b.reason.trim():'';
+        if(!/^[1-9]\d{0,17}$/.test(id)||!reason||reason.length>500||b.confirmed!==true)return json({error:'ข้อมูลไม่ถูกต้อง'},400);
+        const r=await supabase.request(`membership_transactions?id=eq.${id}&transaction_type=eq.renewal&payment_status=eq.pending`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_status:'rejected',rejected_at:new Date().toISOString(),rejection_reason:reason})});
+        if(!r.ok)return json({error:'ปฏิเสธไม่สำเร็จ กรุณาตรวจสอบ SQL'},502);
+        const [t]=await r.json();if(!t)return json({error:'รายการถูกจัดการแล้ว กรุณารีเฟรช'},409);
+        let notified=false;try{await pushLineMessage(t.line_user_id,`GAMBIT JIUJITSU\nคำขอต่ออายุถูกยกเลิก\nเหตุผล: ${reason}\nสามารถส่งคำขอใหม่ได้`);notified=true;}catch(e){console.error('Renewal rejection LINE failed');}
+        return json({success:true,notified});
+      }
       if(requestUrl.searchParams.get('mode')==='private-live-reject'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='POST')return json({error:'POST only'},405);
