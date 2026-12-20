@@ -34,7 +34,8 @@ async function verifyLineIdToken(idToken, lineChannelId) {
   return {
     userId: lineProfile.sub,
     displayName: lineProfile.name || "สมาชิก",
-    pictureUrl: lineProfile.picture || null
+    // LINE profile pictures are optional; do not fabricate a URL.
+    pictureUrl: typeof lineProfile.picture === "string" && lineProfile.picture.trim() ? lineProfile.picture.trim() : null
   };
 }
 export default {
@@ -55,6 +56,7 @@ export default {
       );
     }
 
+    let isPublicRegistration = false;
     try {
       
 
@@ -81,6 +83,7 @@ export default {
 const mode = String(
   body.mode || "admin_create"
 ).trim();
+isPublicRegistration = mode === "line_register";
 
 if (!["line_register","private_registration_payment"].includes(mode)) {
   const accessKey =
@@ -166,10 +169,24 @@ if (!["line_register","private_registration_payment"].includes(mode)) {
 
   const idToken = String(body.idToken || "").trim();
 
-  const lineProfile = await verifyLineIdToken(
-    idToken,
-    lineChannelId
-  );
+  let lineProfile;
+  try {
+    lineProfile = await verifyLineIdToken(idToken, lineChannelId);
+  } catch {
+    // Do not return token verification payloads, which may contain personal data.
+    return json({error:"ยืนยันตัวตนกับ LINE ไม่สำเร็จ กรุณาเปิดหน้าสมัครใหม่"},401);
+  }
+
+  // Only log status and a tightly validated database error code, never the failing row.
+  const registrationFailure = async (stage, response, message) => {
+    let code = null;
+    try {
+      const result = await response.json();
+      if (typeof result?.code === "string" && /^[A-Z0-9]{5}$/.test(result.code)) code = result.code;
+    } catch {}
+    console.error("Registration " + stage + " failed", {status:response.status,code});
+    return json({error:message},500);
+  };
 
   const firstName = String(body.firstName || "").trim();
   const lastName = String(body.lastName || "").trim();
@@ -373,17 +390,7 @@ const existingMemberResponse = await fetch(
 );
 
 if (!existingMemberResponse.ok) {
-  const details =
-    await existingMemberResponse.text();
-
-  return json(
-    {
-      error:
-        "ตรวจสอบข้อมูลสมาชิกเดิมไม่สำเร็จ",
-      details
-    },
-    500
-  );
+  return registrationFailure("member lookup", existingMemberResponse, "ตรวจสอบข้อมูลสมาชิกเดิมไม่สำเร็จ");
 }
 
 const existingMembers =
@@ -417,17 +424,7 @@ const pendingRegistrationResponse =
   );
 
 if (!pendingRegistrationResponse.ok) {
-  const details =
-    await pendingRegistrationResponse.text();
-
-  return json(
-    {
-      error:
-        "ตรวจสอบคำขอสมัครเดิมไม่สำเร็จ",
-      details
-    },
-    500
-  );
+  return registrationFailure("pending lookup", pendingRegistrationResponse, "ตรวจสอบคำขอสมัครเดิมไม่สำเร็จ");
 }
 
 const pendingRegistrations =
@@ -527,40 +524,16 @@ if (paymentMethod === "transfer") {
     );
 
     if (!uploadResponse.ok) {
-      const details =
-        await uploadResponse.text();
-
-      return json(
-        {
-          error:
-            "อัปโหลดหลักฐานการโอนไม่สำเร็จ",
-          details
-        },
-        500
-      );
+      return registrationFailure("slip upload", uploadResponse, "อัปโหลดหลักฐานการโอนไม่สำเร็จ");
     }
 
     slipPath = storageFileName;
     slipUploadedAt =
       new Date().toISOString();
 
-  } catch (slipError) {
-    console.error(
-      "Payment slip upload error:",
-      slipError
-    );
-
-    return json(
-      {
-        error:
-          "เกิดข้อผิดพลาดขณะอัปโหลดสลิป",
-        details:
-          slipError instanceof Error
-            ? slipError.message
-            : String(slipError)
-      },
-      500
-    );
+  } catch {
+    console.error("Registration slip processing failed");
+    return json({error:"เกิดข้อผิดพลาดขณะอัปโหลดสลิป"},500);
   }
 }
   const registrationResponse = await fetch(
@@ -613,15 +586,7 @@ slip_uploaded_at: slipUploadedAt
   );
 
   if (!registrationResponse.ok) {
-    const details = await registrationResponse.text();
-
-    return json(
-      {
-        error: "บันทึกคำขอสมัครสมาชิกไม่สำเร็จ",
-        details
-      },
-      500
-    );
+    return registrationFailure("insert", registrationResponse, "บันทึกคำขอสมัครสมาชิกไม่สำเร็จ");
   }
 
   const registrations =
@@ -1583,6 +1548,10 @@ const membershipExpiryDate =
         enrollments
       });
     } catch (error) {
+  if (isPublicRegistration) {
+    console.error("Registration request failed");
+    return json({error:"ส่งคำขอสมัครไม่สำเร็จ กรุณาลองใหม่"},500);
+  }
   console.error("Create member error:", error);
 
   return json(
