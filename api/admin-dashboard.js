@@ -635,6 +635,30 @@ const isCoach = Boolean(authenticatedCoach);
         let notified=false;try{await pushLineMessage(t.line_user_id,`GAMBIT JIUJITSU\nคำขอต่ออายุถูกยกเลิก\nเหตุผล: ${reason}\nสามารถส่งคำขอใหม่ได้`);notified=true;}catch(e){console.error('Renewal rejection LINE failed');}
         return json({success:true,notified});
       }
+      // Owner cancellation (all pending Private stages), separate from legacy proof-resubmission.
+      if(requestUrl.searchParams.get('mode')==='private-live-cancel'){
+        if(!isOwner)return json({error:'Owner only'},403);
+        if(request.method!=='POST')return json({error:'POST only'},405);
+        const b=await request.json().catch(()=>null),id=String(b?.id||''),reason=typeof b?.reason==='string'?b.reason.trim():'';
+        const ts=v=>v===null||(typeof v==='string'&&v.length<=80&&Number.isFinite(Date.parse(v)));
+        const uuid=v=>v===null||(typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
+        if(!/^[1-9]\d{0,17}$/.test(id)||!reason||reason.length>500||b?.confirmed!==true||!uuid(b.quote_retry)||!ts(b.quote_sent_at)||!ts(b.payment_submitted_at))return json({error:'ข้อมูลไม่ถูกต้อง กรุณารีเฟรช'},400);
+        const match=(column,value)=>'&'+column+'='+(value===null?'is.null':'eq.'+encodeURIComponent(value));
+        const path='gym_private_requests?id=eq.'+id+'&status=eq.pending'+match('quote_retry',b.quote_retry)+match('quote_sent_at',b.quote_sent_at)+match('payment_submitted_at',b.payment_submitted_at);
+        const r=await supabase.request(path,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status:'rejected',rejected_at:new Date().toISOString(),rejection_reason:reason})});
+        if(!r.ok){console.error('Private cancellation DB error',r.status);return json({error:'ปฏิเสธไม่สำเร็จ กรุณาตรวจสอบ SQL ของ Private V2'},502);}
+        const [q]=await r.json();if(!q)return json({error:'รายการเปลี่ยนสถานะแล้ว กรุณารีเฟรชและตรวจสอบอีกครั้ง'},409);
+        let notified=false;
+        try{
+          const mr=await supabase.request('members?id=eq.'+encodeURIComponent(q.member_id)+'&select=line_user_id');
+          if(!mr.ok)throw Error('Member lookup');
+          const [m]=await mr.json();
+          if(!/^U[a-f0-9]{32}$/i.test(m?.line_user_id||''))throw Error('Missing LINE user');
+          await pushLineMessage(m.line_user_id,'GAMBIT JIUJITSU\nคำขอต่ออายุ Private ถูกปฏิเสธและยกเลิก\nเหตุผล: '+reason+'\nสามารถส่งคำขอใหม่ได้');
+          notified=true;
+        }catch(e){console.error('Private cancellation LINE failed');}
+        return json({success:true,notified});
+      }
       if(requestUrl.searchParams.get('mode')==='private-live-reject'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='POST')return json({error:'POST only'},405);
@@ -652,7 +676,7 @@ const isCoach = Boolean(authenticatedCoach);
       if(requestUrl.searchParams.get('mode')==='private-requests'){
         if(!isOwner)return json({error:'Owner only'},403);
         if(request.method!=='GET')return json({error:'Method not allowed'},405);
-        const r=await supabase.request('gym_private_requests?select=id,member_id,member_name,membership_plan,note,status,created_at,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,quote_retry,quote_sent_at,payment_submitted_at,payment_rejection_reason&order=created_at.desc&limit=100');
+        const r=await supabase.request('gym_private_requests?select=id,member_id,member_name,membership_plan,note,status,created_at,quote_amount,quote_start,quote_end,quote_sessions,quote_method,quote_terms,quote_retry,quote_sent_at,payment_submitted_at,payment_rejection_reason&status=eq.pending&order=created_at.desc&limit=100');
         if(!r.ok)return json({error:'โหลดคำขอ Private ไม่สำเร็จ'},502);
         return json({rows:await r.json()});
       }
