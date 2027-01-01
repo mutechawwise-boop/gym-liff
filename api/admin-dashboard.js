@@ -528,6 +528,30 @@ const isCoach = Boolean(authenticatedCoach);
 
 // Coach requests may be submitted without a shared password; management is Owner-only.
       const requestUrl = new URL(request.url);
+      // Payment slip links are minted on demand. Never trust a storage path from the client.
+      if (requestUrl.searchParams.get('mode') === 'payment-slip') {
+        if (!isOwner) return json({error:'ไม่มีสิทธิ์เปิดดูหลักฐานการชำระเงิน'},403);
+        if (request.method !== 'GET') return json({error:'Method not allowed'},405);
+        const ref = requestUrl.searchParams.get('ref') || '';
+        const match = /^(registration|renewal)-([1-9]\d{0,17})$/.exec(ref);
+        if (!match) return json({error:'รายการชำระเงินไม่ถูกต้อง'},400);
+        const [,type,id] = match;
+        try {
+          const path = type === 'registration'
+            ? 'member_registration?id=eq.'+id+'&select=slip_url&limit=1'
+            : 'membership_transactions?id=eq.'+id+'&transaction_type=eq.renewal&select=slip_url&limit=1';
+          const r = await supabase.request(path);
+          if (!r.ok) return json({error:'ตรวจสอบหลักฐานไม่สำเร็จ กรุณาลองใหม่'},502);
+          const [row] = await r.json();
+          if (!row?.slip_url) return json({error:'ไม่พบหลักฐานการชำระเงิน'},404);
+          const slipUrl = await supabase.createSignedUrl('payment-slips',row.slip_url,3600);
+          if (!slipUrl) return json({error:'สร้างลิงก์สลิปไม่สำเร็จ กรุณาลองใหม่'},502);
+          return json({success:true,slipUrl});
+        } catch {
+          console.error('Payment slip refresh failed');
+          return json({error:'เปิดหลักฐานไม่สำเร็จ กรุณาลองใหม่'},502);
+        }
+      }
       if (requestUrl.searchParams.get('mode') === 'membership-notifications') {
         if (!isOwner) return json({success:false,error:'Owner only'},403);
         if (request.method === 'POST') {
@@ -1727,7 +1751,7 @@ const allTransactions = [
       }
     }
     const { slipPath, ...safeItem } = item;
-    return { ...safeItem, slipSignedUrl };
+    return { ...safeItem, slipSignedUrl, hasSlip: Boolean(item.slipPath) };
   }));
 
   const currentMonth =
