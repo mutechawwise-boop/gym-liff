@@ -1034,7 +1034,7 @@
     class="empty-state"
   >
     กำลังโหลดคำขอต่ออายุ...
-  </div></div><dialog id="renewSlipDialog"><button type="button" onclick="this.parentElement.close()">ปิด</button><img alt="หลักฐานการชำระเงิน" style="display:block;max-width:80vw;max-height:75vh;object-fit:contain"></dialog>
+  </div></div><dialog id="renewSlipDialog" aria-label="หลักฐานการชำระเงิน" style="max-width:90vw;border:1px solid #ddd;border-radius:14px;padding:18px"><button type="button" onclick="this.parentElement.close()">ปิด</button><p><strong>หลักฐานการชำระเงิน</strong></p><p id="freshPaymentSlipStatus" role="status"></p><img alt="หลักฐานการชำระเงิน" hidden style="display:none;max-width:80vw;max-height:75vh;object-fit:contain"><button type="button" id="freshPaymentSlipRetry" hidden>ลองใหม่</button></dialog>
 </section>
     <section id="payments" class="owner-card">
       <h2>💳 รายการรับเงินล่าสุด</h2>
@@ -1521,6 +1521,67 @@ function registrationDate(value) {
 function registrationSlip(value) {
   try { const url = new URL(value); return url.protocol === "https:" ? escapeRegistration(url.href) : ""; } catch { return ""; }
 }
+// Open a freshly signed proof from its record identity, not a stale URL stored in the dashboard.
+const paymentSlipDialog = document.getElementById('renewSlipDialog');
+document.body.append(paymentSlipDialog);
+const paymentSlipImage = paymentSlipDialog.querySelector('img');
+const paymentSlipStatus = document.getElementById('freshPaymentSlipStatus');
+const paymentSlipRetry = document.getElementById('freshPaymentSlipRetry');
+let activePaymentSlip = '', paymentSlipRun = 0;
+function paymentSlipButton(ref, label='ดูสลิป') {
+  return /^(registration|renewal)-[1-9]\d{0,17}$/.test(String(ref))
+    ? `<button type="button" class="fresh-payment-slip" data-payment-slip="${escapeRegistration(ref)}">${escapeRegistration(label)}</button>` : 'ไม่มีสลิป';
+}
+async function openFreshPaymentSlip(ref) {
+  if (!/^(registration|renewal)-[1-9]\d{0,17}$/.test(ref || '')) return;
+  const run = ++paymentSlipRun;
+  activePaymentSlip = ref;
+  paymentSlipImage.hidden = true;
+  paymentSlipImage.style.display = 'none';
+  paymentSlipImage.onload = paymentSlipImage.onerror = null;
+  paymentSlipImage.removeAttribute('src');
+  paymentSlipStatus.textContent = 'กำลังเปิดหลักฐานการชำระเงิน...';
+  paymentSlipRetry.hidden = true;
+  if (!paymentSlipDialog.open) paymentSlipDialog.showModal();
+  const failed = message => {
+    if (run !== paymentSlipRun) return;
+    paymentSlipImage.hidden = true;
+    paymentSlipImage.style.display = 'none';
+    paymentSlipStatus.textContent = message;
+    paymentSlipRetry.hidden = false;
+  };
+  try {
+    const r = await fetch('/api/admin-dashboard?mode=payment-slip&ref='+encodeURIComponent(ref), {
+      headers:{'x-admin-key':sessionStorage.getItem('gambitAdminKey')||''},cache:'no-store'
+    });
+    const d = await r.json().catch(()=>null);
+    if (run !== paymentSlipRun) return;
+    if (!r.ok || !d?.success || !d.slipUrl) {
+      failed(r.status===403?'ไม่มีสิทธิ์เปิดดู กรุณาเข้าสู่ระบบ Owner ใหม่':r.status===404?'ไม่พบไฟล์สลิป':'เปิดหลักฐานไม่สำเร็จ กรุณาลองใหม่');
+      return;
+    }
+    const url = new URL(d.slipUrl);
+    if (url.protocol !== 'https:') { failed('ลิงก์สลิปไม่ถูกต้อง'); return; }
+    paymentSlipImage.onload = () => {
+      if (run !== paymentSlipRun) return;
+      paymentSlipImage.hidden = false;paymentSlipImage.style.display='block';paymentSlipStatus.textContent='';
+    };
+    paymentSlipImage.onerror = () => failed('โหลดภาพสลิปไม่สำเร็จ กรุณาลองใหม่');
+    paymentSlipImage.src = url.href;
+  } catch { failed('เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่'); }
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-payment-slip]');
+  if (!button) return;
+  event.preventDefault();openFreshPaymentSlip(button.dataset.paymentSlip);
+});
+paymentSlipRetry.onclick = () => openFreshPaymentSlip(activePaymentSlip);
+paymentSlipDialog.addEventListener('close', () => {
+  ++paymentSlipRun;activePaymentSlip='';paymentSlipImage.onload=paymentSlipImage.onerror=null;
+  paymentSlipImage.removeAttribute('src');paymentSlipImage.hidden=true;paymentSlipImage.style.display='none';
+  paymentSlipStatus.textContent='';paymentSlipRetry.hidden=true;
+});
+
 async function loadOwnerDashboard() {
   const adminKey =
     sessionStorage.getItem("gambitAdminKey");
@@ -1660,7 +1721,7 @@ const renderRecentPayments = () => {
   const rows = paymentRows.filter(p => p.approvedAt && Number.isFinite(Date.parse(p.approvedAt)) && (!q || [p.memberName,p.membershipPlan].some(v=>String(v||"").toLowerCase().includes(q))) && (!month || new Date(Date.parse(p.approvedAt)+7*3600000).toISOString().slice(0,7)===month) && (!method || p.paymentMethod===method)).sort((a,b)=>Date.parse(b.approvedAt)-Date.parse(a.approvedAt));
   const limit = Number(document.getElementById("recentPaymentLimit").value);
   recentPaymentList.className = "";
-  recentPaymentList.innerHTML = rows.length ? `<p class="finance-muted">${rows.length} รายการ · รวม ${rows.reduce((sum,p)=>sum+Number(p.amount||0),0).toLocaleString("th-TH")} บาท</p><div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>สมาชิก / แพ็กเกจ</th><th>วันที่รับเงิน</th><th>ยอดรับ</th><th>หลักฐาน</th></tr></thead><tbody>${rows.slice(0,limit).map(p=>{const slip=registrationSlip(p.slipSignedUrl);return `<tr><td><strong>${escapeRegistration(p.memberName||"สมาชิก")}</strong><br><small>${escapeRegistration(regPlanLabel(p.membershipPlan))} · ${p.type==="renewal"?"ต่ออายุ":"สมัครใหม่"}</small></td><td>${registrationDate(p.approvedAt)}</td><td><strong>${Number(p.amount||0).toLocaleString("th-TH")} บาท</strong><br><small>${p.paymentMethod==="cash"?"เงินสด":p.paymentMethod==="transfer"?"เงินโอน":"-"}</small></td><td>${slip?`<a href="${slip}" target="_blank" rel="noopener noreferrer">ดูสลิป</a>`:"ไม่มีสลิป"}</td></tr>`}).join("")}</tbody></table></div>` : '<p class="empty-state">ไม่พบรายการรับเงิน</p>';
+  recentPaymentList.innerHTML = rows.length ? `<p class="finance-muted">${rows.length} รายการ · รวม ${rows.reduce((sum,p)=>sum+Number(p.amount||0),0).toLocaleString("th-TH")} บาท</p><div class="finance-table-wrap"><table class="finance-table"><thead><tr><th>สมาชิก / แพ็กเกจ</th><th>วันที่รับเงิน</th><th>ยอดรับ</th><th>หลักฐาน</th></tr></thead><tbody>${rows.slice(0,limit).map(p=>{const slip=Boolean(p.hasSlip||p.slipSignedUrl);return `<tr><td><strong>${escapeRegistration(p.memberName||"สมาชิก")}</strong><br><small>${escapeRegistration(regPlanLabel(p.membershipPlan))} · ${p.type==="renewal"?"ต่ออายุ":"สมัครใหม่"}</small></td><td>${registrationDate(p.approvedAt)}</td><td><strong>${Number(p.amount||0).toLocaleString("th-TH")} บาท</strong><br><small>${p.paymentMethod==="cash"?"เงินสด":p.paymentMethod==="transfer"?"เงินโอน":"-"}</small></td><td>${slip?paymentSlipButton(p.id):"ไม่มีสลิป"}</td></tr>`}).join("")}</tbody></table></div>` : '<p class="empty-state">ไม่พบรายการรับเงิน</p>';
 };
 for (const id of ["recentPaymentSearch","recentPaymentMonth","recentPaymentMethod","recentPaymentLimit"]) document.getElementById(id).oninput=renderRecentPayments;
 renderRecentPayments();
@@ -1823,20 +1884,14 @@ if (!data.pendingRenewals?.length) {
     <details class="live-review-detail"><summary>ตรวจสอบรายละเอียด</summary>
 
     ${
-      renewal.slip_signed_url
+      (renewal.slip_url || renewal.slip_signed_url)
         ? `
           <div style="margin-top:14px;">
             <p>
               <strong>หลักฐานการชำระเงิน:</strong>
             </p>
 
-            <a
-              class="renew-slip" href="${escapeRegistration(renewal.slip_signed_url)}"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              ดูสลิป
-            </a>
+            ${paymentSlipButton('renewal-'+renewal.id)}
           </div>
         `
         : `
@@ -2038,7 +2093,7 @@ registrationList.onclick = (event) => {
        const actionDate = registration.registration_status === "approved" ? registration.approved_at : registration.rejected_at;
        const actor = registration.registration_status === "approved" ? registration.approved_by : registration.rejected_by;
        const actionNote = registration.registration_status === "rejected" ? registration.rejection_reason : registration.coach_note;
-       const slipUrl = registrationSlip(registration.slip_signed_url);
+       const hasRegistrationSlip = Boolean(registration.slip_url || registration.slip_signed_url);
        const amount = registration.payment_amount != null && registration.payment_amount !== "" && Number.isFinite(Number(registration.payment_amount))
          ? `${Number(registration.payment_amount).toLocaleString("th-TH")} บาท` : "-";
        registrationDetailContent.innerHTML = `
@@ -2065,7 +2120,7 @@ registrationList.onclick = (event) => {
            field("วิธีชำระเงิน", paymentMethod), field("ยอดชำระ", amount)
          ])}
          <section class="reg-detail-section"><h4>หลักฐานการชำระเงิน</h4>
-           ${slipUrl ? `<a href="${slipUrl}" target="_blank" rel="noopener noreferrer"><img class="reg-detail-slip" src="${slipUrl}" alt="หลักฐานการชำระเงิน"></a><p class="reg-detail-label">คลิกภาพเพื่อดูขนาดเต็ม</p>` : `<p class="reg-detail-value">ไม่มีสลิป${registration.payment_method === "cash" ? " (ชำระเงินสด)" : ""}</p>`}
+           ${hasRegistrationSlip ? paymentSlipButton("registration-"+registration.id,"ดูหลักฐานการชำระเงิน") : `<p class="reg-detail-value">ไม่มีสลิป${registration.payment_method === "cash" ? " (ชำระเงินสด)" : ""}</p>`}
          </section>`;approvalMemberGroup.value = "";
       approvalBeltLevel.value = "";
       approvalStripeCount.value = "0";
